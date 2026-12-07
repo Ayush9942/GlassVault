@@ -29,13 +29,14 @@ fi
 
 # Build the debug APK
 ./gradlew assembleDebug
-```
 
-The output APK is generated at `app/build/outputs/apk/debug/app-debug.apk`.
+# Or build the R8-minified, resource-shrunk release APK
+./gradlew assembleRelease
+```
 
 ## GitHub Actions CI Build
 
-This repository includes a ready-to-run workflow at `.github/workflows/android-build.yml`. On every push or pull request (or via manual trigger in the **Actions** tab), GitHub Actions automatically builds the Android debug APK and uploads it as the downloadable **`GlassVault-debug-apk`** artifact.
+This repository includes a ready-to-run workflow at `.github/workflows/android-build.yml`. On every push or pull request (or via manual trigger in the **Actions** tab), GitHub Actions builds the R8-compressed, resource-shrunk release APK and uploads it as **`GlassVault-release-apk`**. You can optionally configure `KEYSTORE_BASE64`, `STORE_PASSWORD`, and `KEY_PASSWORD` in repository secrets to sign with your own release key; otherwise, CI signs automatically with a generated key.
 
 ## Contact Developer
 
