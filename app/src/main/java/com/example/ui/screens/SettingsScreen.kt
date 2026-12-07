@@ -1,5 +1,6 @@
 package com.example.ui.screens
 
+import android.net.Uri
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -86,6 +87,9 @@ fun SettingsScreen(
     onAutoLockChange: (Boolean) -> Unit,
     onAutoClearClipboardChange: (Boolean) -> Unit,
     onScreenPrivacyChange: (Boolean) -> Unit,
+    onExportBackup: (uri: Uri, passphrase: String?) -> Unit,
+    onImportBackup: (uri: Uri, onPassphraseRequired: (String) -> Unit) -> Unit,
+    onDecryptAndImportBackup: (rawContent: String, passphrase: String, onResult: (String?) -> Unit) -> Unit,
     onCopyContact: (label: String, value: String) -> Unit,
     onClearAllVault: () -> Unit,
     modifier: Modifier = Modifier
@@ -352,6 +356,14 @@ fun SettingsScreen(
                     )
                 }
             }
+
+            // Backup & Restore Card
+            BackupRestoreCard(
+                totalCount = stats.totalCount,
+                onExportBackup = onExportBackup,
+                onImportBackup = onImportBackup,
+                onDecryptAndImportBackup = onDecryptAndImportBackup
+            )
 
             // Contact Developer Card
             GlassCard(

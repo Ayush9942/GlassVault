@@ -2,7 +2,6 @@ package com.example.security
 
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
-import android.util.Base64
 import java.security.KeyStore
 import java.security.MessageDigest
 import java.security.SecureRandom
@@ -54,8 +53,8 @@ class VaultCryptoManager {
         cipher.init(Cipher.ENCRYPT_MODE, getOrCreateSecretKey())
         val iv = cipher.iv
         val ciphertext = cipher.doFinal(plaintext.toByteArray(Charsets.UTF_8))
-        val ivB64 = Base64.encodeToString(iv, Base64.NO_WRAP)
-        val ctB64 = Base64.encodeToString(ciphertext, Base64.NO_WRAP)
+        val ivB64 = Base64Codec.encode(iv)
+        val ctB64 = Base64Codec.encode(ciphertext)
         return "$prefix$ivB64:$ctB64"
     }
 
@@ -65,8 +64,8 @@ class VaultCryptoManager {
         return try {
             val parts = payload.removePrefix(prefix).split(":")
             if (parts.size != 2) return ""
-            val iv = Base64.decode(parts[0], Base64.NO_WRAP)
-            val ciphertext = Base64.decode(parts[1], Base64.NO_WRAP)
+            val iv = Base64Codec.decode(parts[0])
+            val ciphertext = Base64Codec.decode(parts[1])
             val cipher = Cipher.getInstance(cipherTransformation)
             val spec = GCMParameterSpec(gcmTagLengthBits, iv)
             cipher.init(Cipher.DECRYPT_MODE, getOrCreateSecretKey(), spec)
@@ -80,8 +79,8 @@ class VaultCryptoManager {
     fun hashPin(pin: String): String {
         val salt = ByteArray(16).also { secureRandom.nextBytes(it) }
         val hash = pbkdf2(pin.toCharArray(), salt)
-        val saltB64 = Base64.encodeToString(salt, Base64.NO_WRAP)
-        val hashB64 = Base64.encodeToString(hash, Base64.NO_WRAP)
+        val saltB64 = Base64Codec.encode(salt)
+        val hashB64 = Base64Codec.encode(hash)
         return "$saltB64:$hashB64"
     }
 
@@ -90,8 +89,8 @@ class VaultCryptoManager {
         val parts = storedHash.split(":")
         if (parts.size != 2) return false
         return try {
-            val salt = Base64.decode(parts[0], Base64.NO_WRAP)
-            val expectedHash = Base64.decode(parts[1], Base64.NO_WRAP)
+            val salt = Base64Codec.decode(parts[0])
+            val expectedHash = Base64Codec.decode(parts[1])
             val actualHash = pbkdf2(pin.toCharArray(), salt)
             MessageDigest.isEqual(expectedHash, actualHash)
         } catch (_: Exception) {

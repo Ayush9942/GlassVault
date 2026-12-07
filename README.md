@@ -9,6 +9,7 @@ A simple, 100% offline Android password manager built with Kotlin, Jetpack Compo
 - **Smooth Swipe Navigation**: Swipe left or right to switch effortlessly between **Vault**, **Generator**, and **Settings**.
 - **Built-in Offline Generator**: Generate cryptographically strong passwords, memorable passphrases, or numeric PINs with live strength & entropy analysis and one-tap **Save to Vault**.
 - **Privacy & Security Controls**: Optional 4–6 digit Master PIN lock (PBKDF2 salted hash), background auto-lock, 30-second clipboard auto-clear, and optional screenshot blocking (`FLAG_SECURE`).
+- **Backup & One-Click Restore**: Export all passwords to a portable `.gvbackup.json` file (optionally AES-256 encrypted with a passphrase) and restore everything back in one click on any device.
 - **Simple Themes**: Clean plain backgrounds in Dark Glass, Light Glass, or System mode.
 
 ## Tech Stack
@@ -36,7 +37,9 @@ fi
 
 ## GitHub Actions CI Build
 
-This repository includes a ready-to-run workflow at `.github/workflows/android-build.yml`. On every push or pull request (or via manual trigger in the **Actions** tab), GitHub Actions builds the R8-compressed, resource-shrunk release APK and uploads it as **`GlassVault-release-apk`**. You can optionally configure `KEYSTORE_BASE64`, `STORE_PASSWORD`, and `KEY_PASSWORD` in repository secrets to sign with your own release key; otherwise, CI signs automatically with a generated key.
+This repository includes a ready-to-run workflow at `.github/workflows/android-build.yml`. On every push or pull request (or via manual trigger in the **Actions** tab), GitHub Actions runs the regression test suite (`./gradlew testDebugUnitTest`) to verify no existing features break, then builds the R8-compressed, resource-shrunk release APK and uploads it as **`GlassVault-release-apk`**. You can optionally configure `KEYSTORE_BASE64`, `STORE_PASSWORD`, and `KEY_PASSWORD` in repository secrets to sign with your own release key; otherwise, CI signs automatically with a generated key.
+
+See [ARCHITECTURE.md](ARCHITECTURE.md) for guidelines on adding new features safely without conflicting with existing modules or stored user data.
 
 ## Contact Developer
 

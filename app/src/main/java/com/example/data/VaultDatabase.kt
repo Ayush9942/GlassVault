@@ -23,7 +23,10 @@ abstract class VaultDatabase : RoomDatabase() {
                     context.applicationContext,
                     VaultDatabase::class.java,
                     "glassvault_offline.db"
-                ).build().also { INSTANCE = it }
+                )
+                    .addMigrations(*VaultMigrations.ALL_MIGRATIONS)
+                    .build()
+                    .also { INSTANCE = it }
             }
         }
     }

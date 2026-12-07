@@ -5,6 +5,7 @@ import android.content.ClipData
 import android.content.ClipDescription
 import android.content.ClipboardManager
 import android.content.Context
+import android.net.Uri
 import android.os.Build
 import android.os.PersistableBundle
 import androidx.lifecycle.AndroidViewModel
@@ -16,13 +17,17 @@ import com.example.data.VaultDatabase
 import com.example.data.VaultPreferences
 import com.example.data.VaultRepository
 import com.example.data.VaultSettings
+import com.example.security.BackupImportResult
 import com.example.security.GeneratorConfig
 import com.example.security.PasswordGenerator
 import com.example.security.PasswordStrengthAnalyzer
 import com.example.security.StrengthLevel
+import com.example.security.VaultBackupManager
 import com.example.security.VaultCryptoManager
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
@@ -186,6 +191,109 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
             repository.clearAll()
             _snackbarMessages.tryEmit("All vault entries permanently deleted")
         }
+    }
+
+    fun exportBackupToUri(uri: Uri, passphrase: String?) {
+        viewModelScope.launch {
+            val currentEntries = repository.entries.first()
+            if (currentEntries.isEmpty()) {
+                _snackbarMessages.tryEmit("No passwords to export yet")
+                return@launch
+            }
+            val result = runCatching {
+                val json = withContext(Dispatchers.Default) {
+                    VaultBackupManager.createBackupJson(currentEntries, passphrase)
+                }
+                withContext(Dispatchers.IO) {
+                    val resolver = getApplication<Application>().contentResolver
+                    resolver.openOutputStream(uri)?.use { out ->
+                        out.write(json.toByteArray(Charsets.UTF_8))
+                        out.flush()
+                    } ?: error("Unable to open destination file")
+                }
+            }
+            if (result.isSuccess) {
+                val count = currentEntries.size
+                val label = if (count == 1) "1 password" else "$count passwords"
+                val suffix = if (!passphrase.isNullOrBlank()) " (AES-256 encrypted)" else ""
+                _snackbarMessages.tryEmit("Exported $label$suffix")
+            } else {
+                _snackbarMessages.tryEmit("Export failed. Please try another location.")
+            }
+        }
+    }
+
+    fun importBackupFromUri(uri: Uri, onPassphraseRequired: (String) -> Unit) {
+        viewModelScope.launch {
+            val rawContent = runCatching {
+                withContext(Dispatchers.IO) {
+                    val resolver = getApplication<Application>().contentResolver
+                    resolver.openInputStream(uri)?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }
+                        ?: error("Unable to open selected file")
+                }
+            }.getOrNull()
+
+            if (rawContent.isNullOrBlank()) {
+                _snackbarMessages.tryEmit("Could not read selected backup file")
+                return@launch
+            }
+
+            when (val parsed = withContext(Dispatchers.Default) { VaultBackupManager.parseBackupJson(rawContent) }) {
+                is BackupImportResult.Success -> restoreEntries(parsed.entries)
+                is BackupImportResult.NeedsPassphrase -> onPassphraseRequired(parsed.rawContent)
+                is BackupImportResult.Error -> _snackbarMessages.tryEmit(parsed.message)
+            }
+        }
+    }
+
+    fun decryptAndImportBackup(
+        rawContent: String,
+        passphrase: String,
+        onResult: (errorMessage: String?) -> Unit
+    ) {
+        viewModelScope.launch {
+            when (
+                val parsed = withContext(Dispatchers.Default) {
+                    VaultBackupManager.parseBackupJson(rawContent, passphrase)
+                }
+            ) {
+                is BackupImportResult.Success -> {
+                    restoreEntries(parsed.entries)
+                    onResult(null)
+                }
+                is BackupImportResult.NeedsPassphrase -> onResult("Please enter the backup passphrase")
+                is BackupImportResult.Error -> onResult(parsed.message)
+            }
+        }
+    }
+
+    private suspend fun restoreEntries(imported: List<PasswordEntry>) {
+        if (imported.isEmpty()) {
+            _snackbarMessages.tryEmit("Backup file contains no passwords")
+            return
+        }
+        val existingKeys = repository.entries.first()
+            .map { Triple(it.title.lowercase(), it.username.lowercase(), it.password) }
+            .toMutableSet()
+
+        var addedCount = 0
+        var skippedCount = 0
+        imported.forEach { entry ->
+            val key = Triple(entry.title.lowercase(), entry.username.lowercase(), entry.password)
+            if (existingKeys.add(key)) {
+                repository.saveEntry(entry.copy(id = 0L))
+                addedCount++
+            } else {
+                skippedCount++
+            }
+        }
+
+        val message = when {
+            addedCount == 0 -> "All $skippedCount passwords are already in your vault"
+            skippedCount == 0 -> if (addedCount == 1) "Restored 1 password" else "Restored $addedCount passwords"
+            else -> "Restored $addedCount passwords ($skippedCount already existed)"
+        }
+        _snackbarMessages.tryEmit(message)
     }
 
     fun updateGeneratorConfig(transform: (GeneratorConfig) -> GeneratorConfig) {

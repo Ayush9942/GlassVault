@@ -49,6 +49,9 @@ jobs:
       - name: Grant execute permission for gradlew
         run: chmod +x gradlew
 
+      - name: Run Regression & Unit Tests
+        run: ./gradlew testDebugUnitTest --stacktrace
+
       - name: Build R8-Optimized Release APK
         run: ./gradlew assembleRelease --stacktrace
 
