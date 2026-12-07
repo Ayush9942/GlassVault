@@ -1,0 +1,30 @@
+<resources>
+    <string name="app_name">GlassVault</string>
+    <string name="vault_subtitle_offline">Offline Encrypted Vault</string>
+    <string name="nav_vault">Vault</string>
+    <string name="nav_generator">Generator</string>
+    <string name="nav_settings">Settings</string>
+    <string name="search_placeholder">Search passwords, Wi-Fi, PINs…</string>
+    <string name="add_password">Add Password</string>
+    <string name="edit_password">Edit Password</string>
+    <string name="save_password">Save to Vault</string>
+    <string name="update_password">Update Entry</string>
+    <string name="delete_password">Delete Entry</string>
+    <string name="empty_vault_title">Your Offline Vault is Empty</string>
+    <string name="empty_vault_body">Store website logins, Wi-Fi keys, bank PINs, device passcodes, and any other password safely on this device with AES-256 encryption.</string>
+    <string name="empty_search_title">No Matching Entries</string>
+    <string name="empty_search_body">Try another keyword or switch category filters.</string>
+    <string name="copied_password">Password copied to clipboard</string>
+    <string name="copied_username">Username copied to clipboard</string>
+    <string name="copied_notes">Notes copied to clipboard</string>
+    <string name="clipboard_cleared">Clipboard cleared for privacy</string>
+    <string name="pin_lock_title">Unlock GlassVault</string>
+    <string name="pin_lock_subtitle">Enter your Vault PIN to access offline passwords</string>
+    <string name="pin_wrong_error">Incorrect PIN. Please try again.</string>
+    <string name="cancel">Cancel</string>
+    <string name="confirm">Confirm</string>
+    <string name="delete">Delete</string>
+    <string name="copy">Copy</string>
+    <string name="generate">Generate</string>
+    <string name="lock_vault">Lock Vault</string>
+</resources>

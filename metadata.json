@@ -1,0 +1,6 @@
+{
+  "name": "GlassVault",
+  "description": "An offline, hardware-encrypted password manager featuring a frosted Glass UI and Material 3 design.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
