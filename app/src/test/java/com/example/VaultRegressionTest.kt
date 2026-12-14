@@ -1,7 +1,11 @@
 package com.example
 
+import com.example.data.BrandLogo
+import com.example.data.GroupIconOption
 import com.example.data.PasswordCategory
 import com.example.data.ThemeMode
+import com.example.data.VaultMigrations
+import com.example.data.VaultViewMode
 import com.example.security.Base64Codec
 import com.example.security.GeneratorConfig
 import com.example.security.GeneratorMode
@@ -121,11 +125,43 @@ class VaultRegressionTest {
     }
 
     @Test
-    fun `category and theme parsers gracefully handle unknown future values`() {
+    fun `category, theme, group icon, and view mode parsers gracefully handle unknown future values`() {
         assertEquals(PasswordCategory.LOGIN, PasswordCategory.fromName("login"))
         assertEquals(PasswordCategory.OTHER, PasswordCategory.fromName("FUTURE_CATEGORY_V9"))
 
         assertEquals(ThemeMode.LIGHT, ThemeMode.fromName("LIGHT"))
         assertEquals(ThemeMode.DARK, ThemeMode.fromName("UNKNOWN_FUTURE_THEME"))
+
+        assertEquals(GroupIconOption.WORK, GroupIconOption.fromKey("work"))
+        assertEquals(GroupIconOption.FOLDER, GroupIconOption.fromKey("UNKNOWN_ICON_V9"))
+
+        assertEquals(VaultViewMode.GROUPED, VaultViewMode.fromName("GROUPED"))
+        assertEquals(VaultViewMode.LIST, VaultViewMode.fromName("UNKNOWN_MODE_V9"))
+    }
+
+    @Test
+    fun `brand logo detection matches Google, Gmail, and popular services and honors manual overrides`() {
+        // Gmail takes priority over Google even when both words appear
+        assertEquals(BrandLogo.GMAIL, BrandLogo.detectFromText("Personal Gmail", "mail.google.com"))
+        assertEquals(BrandLogo.GOOGLE, BrandLogo.detectFromText("Google Account", "accounts.google.com"))
+        assertEquals(BrandLogo.GITHUB, BrandLogo.detectFromText("My Code", "https://github.com/ayush9942"))
+        assertEquals(BrandLogo.INSTAGRAM, BrandLogo.detectFromText("Instagram"))
+        assertEquals(BrandLogo.TELEGRAM, BrandLogo.detectFromText("Telegram"))
+        assertNull(BrandLogo.detectFromText("Apartment Gate Code", "Building B"))
+
+        // Explicit manual override wins over title detection
+        assertEquals(BrandLogo.NETFLIX, BrandLogo.resolve(BrandLogo.NETFLIX.id, "Family TV"))
+        // NONE disables brand logo even for Google
+        assertNull(BrandLogo.resolve(BrandLogo.NONE, "Google Account"))
+        // AUTO falls back to title/website detection
+        assertEquals(BrandLogo.GMAIL, BrandLogo.resolve(BrandLogo.AUTO, "Work Gmail"))
+    }
+
+    @Test
+    fun `non-destructive room migrations cover schema upgrade from v1 to v2`() {
+        assertTrue(
+            VaultMigrations.ALL_MIGRATIONS.any { it.startVersion == 1 && it.endVersion == 2 }
+        )
     }
 }
+

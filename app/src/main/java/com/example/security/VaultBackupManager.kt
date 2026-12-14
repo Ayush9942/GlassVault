@@ -1,7 +1,11 @@
 package com.example.security
 
+import com.example.data.BrandLogo
+import com.example.data.GroupColorPalette
+import com.example.data.GroupIconOption
 import com.example.data.PasswordCategory
 import com.example.data.PasswordEntry
+import com.example.data.PasswordGroup
 import org.json.JSONArray
 import org.json.JSONObject
 import java.security.SecureRandom
@@ -11,8 +15,18 @@ import javax.crypto.spec.GCMParameterSpec
 import javax.crypto.spec.PBEKeySpec
 import javax.crypto.spec.SecretKeySpec
 
+data class ImportedEntryRecord(
+    val entry: PasswordEntry,
+    val groupName: String? = null
+)
+
+data class BackupBundle(
+    val groups: List<PasswordGroup> = emptyList(),
+    val entries: List<ImportedEntryRecord> = emptyList()
+)
+
 sealed interface BackupImportResult {
-    data class Success(val entries: List<PasswordEntry>) : BackupImportResult
+    data class Success(val bundle: BackupBundle) : BackupImportResult
     data class NeedsPassphrase(val rawContent: String) : BackupImportResult
     data class Error(val message: String) : BackupImportResult
 }
@@ -26,11 +40,12 @@ data class EncryptedBackupEnvelope(
 /**
  * Portable offline backup serializer supporting both one-click JSON restore
  * and passphrase-encrypted AES-256-GCM backups across devices and reinstalls.
+ * Backward-compatible with v1 backups (without custom groups or brandLogoId).
  */
 object VaultBackupManager {
 
     private const val FORMAT_APP = "GlassVault"
-    private const val FORMAT_VERSION = 1
+    private const val FORMAT_VERSION = 2
     private const val PBKDF2_ITERATIONS = 65_536
     private const val GCM_TAG_BITS = 128
     private val secureRandom = SecureRandom()
@@ -63,7 +78,24 @@ object VaultBackupManager {
         }
     }
 
-    fun createBackupJson(entries: List<PasswordEntry>, passphrase: String? = null): String {
+    fun createBackupJson(
+        entries: List<PasswordEntry>,
+        groups: List<PasswordGroup> = emptyList(),
+        passphrase: String? = null
+    ): String {
+        val groupNameById = groups.associate { it.id to it.name }
+
+        val groupsArray = JSONArray()
+        groups.forEach { group ->
+            groupsArray.put(
+                JSONObject().apply {
+                    put("name", group.name)
+                    put("iconKey", group.icon.key)
+                    put("colorHex", group.colorHex)
+                }
+            )
+        }
+
         val entriesArray = JSONArray()
         entries.forEach { entry ->
             entriesArray.put(
@@ -77,6 +109,11 @@ object VaultBackupManager {
                     put("isFavorite", entry.isFavorite)
                     put("createdAt", entry.createdAt)
                     put("updatedAt", entry.updatedAt)
+                    put("brandLogoId", entry.brandLogoId)
+                    val gName = entry.groupId?.let { groupNameById[it] }
+                    if (!gName.isNullOrBlank()) {
+                        put("groupName", gName)
+                    }
                 }
             )
         }
@@ -89,13 +126,18 @@ object VaultBackupManager {
 
         val trimmedPassphrase = passphrase?.trim().orEmpty()
         if (trimmedPassphrase.isNotEmpty()) {
-            val envelope = encryptPayload(entriesArray.toString(), trimmedPassphrase)
+            val innerPayload = JSONObject().apply {
+                put("groups", groupsArray)
+                put("entries", entriesArray)
+            }
+            val envelope = encryptPayload(innerPayload.toString(), trimmedPassphrase)
             root.put("encrypted", true)
             root.put("salt", envelope.saltBase64)
             root.put("iv", envelope.ivBase64)
             root.put("payload", envelope.payloadBase64)
         } else {
             root.put("encrypted", false)
+            root.put("groups", groupsArray)
             root.put("entries", entriesArray)
         }
 
@@ -110,7 +152,10 @@ object VaultBackupManager {
             }
 
             val isEncrypted = root.optBoolean("encrypted", false)
-            val entriesArray = if (isEncrypted) {
+            val groupsArray: JSONArray
+            val entriesArray: JSONArray
+
+            if (isEncrypted) {
                 val pass = passphrase?.trim().orEmpty()
                 if (pass.isEmpty()) {
                     return BackupImportResult.NeedsPassphrase(rawContent)
@@ -122,35 +167,68 @@ object VaultBackupManager {
                 )
                 val decrypted = decryptPayload(envelope, pass)
                     ?: return BackupImportResult.Error("Incorrect backup passphrase")
-                JSONArray(decrypted)
+                val trimmedDecrypted = decrypted.trim()
+                if (trimmedDecrypted.startsWith("[")) {
+                    // Backward compatibility with v1 encrypted array payloads
+                    groupsArray = JSONArray()
+                    entriesArray = JSONArray(trimmedDecrypted)
+                } else {
+                    val obj = JSONObject(trimmedDecrypted)
+                    groupsArray = obj.optJSONArray("groups") ?: JSONArray()
+                    entriesArray = obj.optJSONArray("entries") ?: JSONArray()
+                }
             } else {
-                root.getJSONArray("entries")
+                groupsArray = root.optJSONArray("groups") ?: JSONArray()
+                entriesArray = root.optJSONArray("entries") ?: JSONArray()
             }
 
-            val parsed = buildList {
-                for (i in 0 until entriesArray.length()) {
-                    val item = entriesArray.getJSONObject(i)
-                    val title = item.optString("title").trim()
-                    val password = item.optString("password")
-                    if (title.isNotEmpty() && password.isNotEmpty()) {
+            val parsedGroups = buildList {
+                for (i in 0 until groupsArray.length()) {
+                    val g = groupsArray.getJSONObject(i)
+                    val gName = g.optString("name").trim()
+                    if (gName.isNotEmpty()) {
                         add(
-                            PasswordEntry(
+                            PasswordGroup(
                                 id = 0L,
-                                title = title,
-                                category = PasswordCategory.fromName(item.optString("category")),
-                                username = item.optString("username").trim(),
-                                password = password,
-                                websiteOrContext = item.optString("websiteOrContext").trim(),
-                                notes = item.optString("notes").trim(),
-                                isFavorite = item.optBoolean("isFavorite", false),
-                                createdAt = item.optLong("createdAt", System.currentTimeMillis()),
-                                updatedAt = item.optLong("updatedAt", System.currentTimeMillis())
+                                name = gName,
+                                icon = GroupIconOption.fromKey(g.optString("iconKey")),
+                                colorHex = g.optLong("colorHex", GroupColorPalette.options.first())
                             )
                         )
                     }
                 }
             }
-            BackupImportResult.Success(parsed)
+
+            val parsedEntries = buildList {
+                for (i in 0 until entriesArray.length()) {
+                    val item = entriesArray.getJSONObject(i)
+                    val title = item.optString("title").trim()
+                    val password = item.optString("password")
+                    if (title.isNotEmpty() && password.isNotEmpty()) {
+                        val groupName = item.optString("groupName").trim().ifEmpty { null }
+                        add(
+                            ImportedEntryRecord(
+                                entry = PasswordEntry(
+                                    id = 0L,
+                                    title = title,
+                                    category = PasswordCategory.fromName(item.optString("category")),
+                                    username = item.optString("username").trim(),
+                                    password = password,
+                                    websiteOrContext = item.optString("websiteOrContext").trim(),
+                                    notes = item.optString("notes").trim(),
+                                    isFavorite = item.optBoolean("isFavorite", false),
+                                    createdAt = item.optLong("createdAt", System.currentTimeMillis()),
+                                    updatedAt = item.optLong("updatedAt", System.currentTimeMillis()),
+                                    brandLogoId = item.optString("brandLogoId", BrandLogo.AUTO).ifBlank { BrandLogo.AUTO }
+                                ),
+                                groupName = groupName
+                            )
+                        )
+                    }
+                }
+            }
+
+            BackupImportResult.Success(BackupBundle(groups = parsedGroups, entries = parsedEntries))
         } catch (_: Exception) {
             BackupImportResult.Error("Could not read backup file. Please choose a valid GlassVault backup.")
         }

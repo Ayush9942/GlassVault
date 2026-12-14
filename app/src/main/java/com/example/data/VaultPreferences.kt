@@ -21,8 +21,19 @@ enum class ThemeMode(val label: String) {
     }
 }
 
+enum class VaultViewMode(val label: String) {
+    LIST("All"),
+    GROUPED("Groups");
+
+    companion object {
+        fun fromName(value: String?): VaultViewMode =
+            entries.firstOrNull { it.name == value } ?: LIST
+    }
+}
+
 data class VaultSettings(
     val themeMode: ThemeMode = ThemeMode.DARK,
+    val vaultViewMode: VaultViewMode = VaultViewMode.LIST,
     val pinHash: String? = null,
     val screenPrivacyEnabled: Boolean = false,
     val autoClearClipboard: Boolean = true,
@@ -35,6 +46,7 @@ class VaultPreferences(private val context: Context) {
 
     private object Keys {
         val THEME_MODE = stringPreferencesKey("theme_mode")
+        val VAULT_VIEW_MODE = stringPreferencesKey("vault_view_mode")
         val PIN_HASH = stringPreferencesKey("pin_hash")
         val SCREEN_PRIVACY = booleanPreferencesKey("screen_privacy")
         val AUTO_CLEAR_CLIPBOARD = booleanPreferencesKey("auto_clear_clipboard")
@@ -44,6 +56,7 @@ class VaultPreferences(private val context: Context) {
     val settingsFlow: Flow<VaultSettings> = context.vaultDataStore.data.map { prefs ->
         VaultSettings(
             themeMode = ThemeMode.fromName(prefs[Keys.THEME_MODE]),
+            vaultViewMode = VaultViewMode.fromName(prefs[Keys.VAULT_VIEW_MODE]),
             pinHash = prefs[Keys.PIN_HASH],
             screenPrivacyEnabled = prefs[Keys.SCREEN_PRIVACY] ?: false,
             autoClearClipboard = prefs[Keys.AUTO_CLEAR_CLIPBOARD] ?: true,
@@ -53,6 +66,10 @@ class VaultPreferences(private val context: Context) {
 
     suspend fun setThemeMode(mode: ThemeMode) {
         context.vaultDataStore.edit { it[Keys.THEME_MODE] = mode.name }
+    }
+
+    suspend fun setVaultViewMode(mode: VaultViewMode) {
+        context.vaultDataStore.edit { it[Keys.VAULT_VIEW_MODE] = mode.name }
     }
 
     suspend fun setPinHash(hash: String?) {

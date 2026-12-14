@@ -78,7 +78,8 @@ private sealed interface EditorState {
     data object Closed : EditorState
     data class Open(
         val existing: PasswordEntry? = null,
-        val prefilledPassword: String? = null
+        val prefilledPassword: String? = null,
+        val prefilledGroupId: Long? = null
     ) : EditorState
 }
 
@@ -89,6 +90,7 @@ fun GlassVaultApp(
 ) {
     val entries by viewModel.filteredEntries.collectAsStateWithLifecycle()
     val allEntries by viewModel.allEntries.collectAsStateWithLifecycle()
+    val groups by viewModel.groups.collectAsStateWithLifecycle()
     val stats by viewModel.vaultStats.collectAsStateWithLifecycle()
     val settings by viewModel.settings.collectAsStateWithLifecycle()
     val searchQuery by viewModel.searchQuery.collectAsStateWithLifecycle()
@@ -125,6 +127,11 @@ fun GlassVaultApp(
             PasswordEditorScreen(
                 existingEntry = openState.existing,
                 prefilledPassword = openState.prefilledPassword,
+                prefilledGroupId = openState.prefilledGroupId,
+                groups = groups,
+                onCreateGroup = { group, onCreated ->
+                    viewModel.saveGroup(group, onCreated)
+                },
                 onGenerateQuickPassword = { viewModel.quickGenerateStrongPassword() },
                 onSave = { entry ->
                     viewModel.saveEntry(entry) {
@@ -233,19 +240,26 @@ fun GlassVaultApp(
                     when (VaultTab.entries[page]) {
                         VaultTab.VAULT -> VaultScreen(
                             entries = entries,
+                            groups = groups,
                             allEntriesCount = allEntries.size,
                             stats = stats,
                             searchQuery = searchQuery,
                             selectedFilter = selectedFilter,
+                            viewMode = settings.vaultViewMode,
                             isPinEnabled = settings.isPinEnabled,
                             onSearchChange = viewModel::updateSearchQuery,
                             onFilterChange = viewModel::updateFilter,
-                            onAddClick = { editorState = EditorState.Open() },
+                            onViewModeChange = viewModel::setVaultViewMode,
+                            onAddClick = { prefilledGroupId ->
+                                editorState = EditorState.Open(prefilledGroupId = prefilledGroupId)
+                            },
                             onEditClick = { entry ->
                                 editorState = EditorState.Open(existing = entry)
                             },
                             onDeleteEntry = viewModel::deleteEntry,
                             onToggleFavorite = viewModel::toggleFavorite,
+                            onSaveGroup = { group -> viewModel.saveGroup(group) },
+                            onDeleteGroup = viewModel::deleteGroup,
                             onCopyPassword = { entry ->
                                 viewModel.copyToClipboard(
                                     label = entry.title,

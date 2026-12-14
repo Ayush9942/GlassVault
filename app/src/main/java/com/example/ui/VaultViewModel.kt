@@ -12,11 +12,14 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.data.PasswordCategory
 import com.example.data.PasswordEntry
+import com.example.data.PasswordGroup
 import com.example.data.ThemeMode
 import com.example.data.VaultDatabase
 import com.example.data.VaultPreferences
 import com.example.data.VaultRepository
 import com.example.data.VaultSettings
+import com.example.data.VaultViewMode
+import com.example.security.BackupBundle
 import com.example.security.BackupImportResult
 import com.example.security.GeneratorConfig
 import com.example.security.PasswordGenerator
@@ -27,7 +30,6 @@ import com.example.security.VaultCryptoManager
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.withContext
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
@@ -39,6 +41,7 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 sealed interface VaultFilter {
     data object All : VaultFilter
@@ -58,7 +61,11 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
 
     private val crypto = VaultCryptoManager()
     private val database = VaultDatabase.getInstance(application)
-    private val repository = VaultRepository(database.passwordDao(), crypto)
+    private val repository = VaultRepository(
+        dao = database.passwordDao(),
+        groupDao = database.passwordGroupDao(),
+        crypto = crypto
+    )
     private val preferences = VaultPreferences(application)
 
     private val _searchQuery = MutableStateFlow("")
@@ -96,11 +103,20 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
             initialValue = emptyList()
         )
 
+    val groups: StateFlow<List<PasswordGroup>> = repository.groups
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5000),
+            initialValue = emptyList()
+        )
+
     val filteredEntries: StateFlow<List<PasswordEntry>> = combine(
         allEntries,
+        groups,
         _searchQuery,
         _selectedFilter
-    ) { entries, query, filter ->
+    ) { entries, customGroups, query, filter ->
+        val groupNameMap = customGroups.associate { it.id to it.name.lowercase() }
         val trimmed = query.trim().lowercase()
         entries.filter { entry ->
             val matchesFilter = when (filter) {
@@ -108,11 +124,14 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
                 VaultFilter.Favorites -> entry.isFavorite
                 is VaultFilter.Category -> entry.category == filter.category
             }
+            val groupName = entry.groupId?.let { groupNameMap[it] }.orEmpty()
             val matchesQuery = trimmed.isEmpty() ||
                 entry.title.lowercase().contains(trimmed) ||
                 entry.username.lowercase().contains(trimmed) ||
                 entry.websiteOrContext.lowercase().contains(trimmed) ||
-                entry.category.displayName.lowercase().contains(trimmed)
+                entry.category.displayName.lowercase().contains(trimmed) ||
+                groupName.contains(trimmed) ||
+                (entry.resolvedBrandLogo?.displayName?.lowercase()?.contains(trimmed) == true)
             matchesFilter && matchesQuery
         }
     }.stateIn(
@@ -186,6 +205,24 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    fun saveGroup(group: PasswordGroup, onSaved: ((Long) -> Unit)? = null) {
+        viewModelScope.launch {
+            val isNew = group.id == 0L
+            val id = repository.saveGroup(group)
+            _snackbarMessages.tryEmit(
+                if (isNew) "Created group \"${group.name}\"" else "Updated group \"${group.name}\""
+            )
+            onSaved?.invoke(id)
+        }
+    }
+
+    fun deleteGroup(group: PasswordGroup) {
+        viewModelScope.launch {
+            repository.deleteGroup(group.id)
+            _snackbarMessages.tryEmit("Deleted group \"${group.name}\" (passwords kept safely)")
+        }
+    }
+
     fun clearAllEntries() {
         viewModelScope.launch {
             repository.clearAll()
@@ -196,13 +233,14 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
     fun exportBackupToUri(uri: Uri, passphrase: String?) {
         viewModelScope.launch {
             val currentEntries = repository.entries.first()
+            val currentGroups = repository.groups.first()
             if (currentEntries.isEmpty()) {
                 _snackbarMessages.tryEmit("No passwords to export yet")
                 return@launch
             }
             val result = runCatching {
                 val json = withContext(Dispatchers.Default) {
-                    VaultBackupManager.createBackupJson(currentEntries, passphrase)
+                    VaultBackupManager.createBackupJson(currentEntries, currentGroups, passphrase)
                 }
                 withContext(Dispatchers.IO) {
                     val resolver = getApplication<Application>().contentResolver
@@ -239,7 +277,7 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
             }
 
             when (val parsed = withContext(Dispatchers.Default) { VaultBackupManager.parseBackupJson(rawContent) }) {
-                is BackupImportResult.Success -> restoreEntries(parsed.entries)
+                is BackupImportResult.Success -> restoreBundle(parsed.bundle)
                 is BackupImportResult.NeedsPassphrase -> onPassphraseRequired(parsed.rawContent)
                 is BackupImportResult.Error -> _snackbarMessages.tryEmit(parsed.message)
             }
@@ -258,7 +296,7 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
                 }
             ) {
                 is BackupImportResult.Success -> {
-                    restoreEntries(parsed.entries)
+                    restoreBundle(parsed.bundle)
                     onResult(null)
                 }
                 is BackupImportResult.NeedsPassphrase -> onResult("Please enter the backup passphrase")
@@ -267,21 +305,41 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    private suspend fun restoreEntries(imported: List<PasswordEntry>) {
-        if (imported.isEmpty()) {
+    private suspend fun restoreBundle(bundle: BackupBundle) {
+        if (bundle.entries.isEmpty() && bundle.groups.isEmpty()) {
             _snackbarMessages.tryEmit("Backup file contains no passwords")
             return
         }
+
+        // Restore custom groups first and map normalized group name -> local ID
+        val groupIdByName = repository.groups.first()
+            .associate { it.name.trim().lowercase() to it.id }
+            .toMutableMap()
+
+        bundle.groups.forEach { group ->
+            val key = group.name.trim().lowercase()
+            if (key.isNotEmpty() && !groupIdByName.containsKey(key)) {
+                val createdId = repository.saveGroup(group.copy(id = 0L))
+                groupIdByName[key] = createdId
+            }
+        }
+
         val existingKeys = repository.entries.first()
             .map { Triple(it.title.lowercase(), it.username.lowercase(), it.password) }
             .toMutableSet()
 
         var addedCount = 0
         var skippedCount = 0
-        imported.forEach { entry ->
+        bundle.entries.forEach { record ->
+            val entry = record.entry
             val key = Triple(entry.title.lowercase(), entry.username.lowercase(), entry.password)
             if (existingKeys.add(key)) {
-                repository.saveEntry(entry.copy(id = 0L))
+                val resolvedGroupId = record.groupName?.trim()?.lowercase()?.let { gKey ->
+                    groupIdByName[gKey] ?: repository.saveGroup(PasswordGroup(name = record.groupName.trim())).also {
+                        groupIdByName[gKey] = it
+                    }
+                }
+                repository.saveEntry(entry.copy(id = 0L, groupId = resolvedGroupId))
                 addedCount++
             } else {
                 skippedCount++
@@ -321,6 +379,10 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
 
     fun setThemeMode(mode: ThemeMode) {
         viewModelScope.launch { preferences.setThemeMode(mode) }
+    }
+
+    fun setVaultViewMode(mode: VaultViewMode) {
+        viewModelScope.launch { preferences.setVaultViewMode(mode) }
     }
 
     fun setScreenPrivacy(enabled: Boolean) {

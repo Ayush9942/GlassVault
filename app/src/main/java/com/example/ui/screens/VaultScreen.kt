@@ -4,9 +4,9 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -28,12 +28,14 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ViewList
 import androidx.compose.material.icons.outlined.StarBorder
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.material.icons.rounded.Folder
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Shield
@@ -66,9 +68,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -78,6 +78,8 @@ import androidx.compose.ui.unit.sp
 import com.example.R
 import com.example.data.PasswordCategory
 import com.example.data.PasswordEntry
+import com.example.data.PasswordGroup
+import com.example.data.VaultViewMode
 import com.example.security.PasswordStrengthAnalyzer
 import com.example.security.StrengthLevel
 import com.example.ui.VaultFilter
@@ -86,6 +88,8 @@ import com.example.ui.components.GlassCard
 import com.example.ui.components.GlassDivider
 import com.example.ui.components.GlassIconBadge
 import com.example.ui.components.GlassStatusPill
+import com.example.ui.components.GroupEditorDialog
+import com.example.ui.components.PasswordEntryAvatar
 import com.example.ui.components.PasswordStrengthBar
 import com.example.ui.components.StyledPasswordText
 import com.example.ui.components.color
@@ -98,17 +102,22 @@ import java.util.Date
 @Composable
 fun VaultScreen(
     entries: List<PasswordEntry>,
+    groups: List<PasswordGroup>,
     allEntriesCount: Int,
     stats: VaultStats,
     searchQuery: String,
     selectedFilter: VaultFilter,
+    viewMode: VaultViewMode,
     isPinEnabled: Boolean,
     onSearchChange: (String) -> Unit,
     onFilterChange: (VaultFilter) -> Unit,
-    onAddClick: () -> Unit,
+    onViewModeChange: (VaultViewMode) -> Unit,
+    onAddClick: (prefilledGroupId: Long?) -> Unit,
     onEditClick: (PasswordEntry) -> Unit,
     onDeleteEntry: (PasswordEntry) -> Unit,
     onToggleFavorite: (PasswordEntry) -> Unit,
+    onSaveGroup: (PasswordGroup) -> Unit,
+    onDeleteGroup: (PasswordGroup) -> Unit,
     onCopyPassword: (PasswordEntry) -> Unit,
     onCopyUsername: (PasswordEntry) -> Unit,
     onCopyNotes: (PasswordEntry) -> Unit,
@@ -117,6 +126,11 @@ fun VaultScreen(
 ) {
     var selectedEntry by remember { mutableStateOf<PasswordEntry?>(null) }
     var entryPendingDelete by remember { mutableStateOf<PasswordEntry?>(null) }
+    var showCreateGroupDialog by remember { mutableStateOf(false) }
+    var groupBeingEdited by remember { mutableStateOf<PasswordGroup?>(null) }
+    var groupPendingDelete by remember { mutableStateOf<PasswordGroup?>(null) }
+
+    val groupById = remember(groups) { groups.associateBy { it.id } }
 
     // Keep detail sheet synchronized with latest favorite / edit updates
     val liveSelectedEntry = remember(selectedEntry, entries) {
@@ -142,14 +156,26 @@ fun VaultScreen(
                 onLockVault = onLockVault
             )
 
-            Spacer(modifier = Modifier.height(16.dp))
+            Spacer(modifier = Modifier.height(14.dp))
 
-            // Frosted Glass Search Input
-            GlassSearchBar(
-                query = searchQuery,
-                onQueryChange = onSearchChange,
-                modifier = Modifier.testTag("vault_search_input")
-            )
+            // Search Bar + View Mode Switcher Row (List vs Groups)
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                GlassSearchBar(
+                    query = searchQuery,
+                    onQueryChange = onSearchChange,
+                    modifier = Modifier
+                        .weight(1f)
+                        .testTag("vault_search_input")
+                )
+                VaultViewModeToggle(
+                    viewMode = viewMode,
+                    onViewModeChange = onViewModeChange
+                )
+            }
 
             Spacer(modifier = Modifier.height(12.dp))
 
@@ -162,10 +188,35 @@ fun VaultScreen(
 
             Spacer(modifier = Modifier.height(12.dp))
 
-            // Vault Content List or Empty State
-            if (allEntriesCount == 0) {
+            // Vault Content: Groups Mode or Normal Flat List Mode
+            if (viewMode == VaultViewMode.GROUPED) {
+                if (allEntriesCount > 0 && entries.isEmpty() && searchQuery.isNotBlank()) {
+                    EmptySearchState(
+                        onReset = {
+                            onSearchChange("")
+                            onFilterChange(VaultFilter.All)
+                        },
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxWidth()
+                    )
+                } else {
+                    VaultGroupedList(
+                        groups = groups,
+                        entries = entries,
+                        onCreateGroupClick = { showCreateGroupDialog = true },
+                        onEditGroupClick = { groupBeingEdited = it },
+                        onDeleteGroupClick = { groupPendingDelete = it },
+                        onAddPasswordInGroup = { gid -> onAddClick(gid) },
+                        onEntryClick = { selectedEntry = it },
+                        onToggleFavorite = onToggleFavorite,
+                        onCopyPassword = onCopyPassword,
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+            } else if (allEntriesCount == 0) {
                 EmptyVaultState(
-                    onAddClick = onAddClick,
+                    onAddClick = { onAddClick(null) },
                     modifier = Modifier
                         .weight(1f)
                         .fillMaxWidth()
@@ -191,6 +242,7 @@ fun VaultScreen(
                     items(entries, key = { it.id }) { entry ->
                         PasswordGlassCard(
                             entry = entry,
+                            groupBadge = entry.groupId?.let { groupById[it] },
                             onClick = { selectedEntry = entry },
                             onToggleFavorite = { onToggleFavorite(entry) },
                             onCopyPassword = { onCopyPassword(entry) }
@@ -212,6 +264,7 @@ fun VaultScreen(
         ) {
             PasswordDetailSheetContent(
                 entry = liveSelectedEntry,
+                group = liveSelectedEntry.groupId?.let { groupById[it] },
                 onToggleFavorite = { onToggleFavorite(liveSelectedEntry) },
                 onCopyUsername = { onCopyUsername(liveSelectedEntry) },
                 onCopyPassword = { onCopyPassword(liveSelectedEntry) },
@@ -228,7 +281,7 @@ fun VaultScreen(
         }
     }
 
-    // Delete Confirmation Dialog
+    // Delete Password Confirmation Dialog
     if (entryPendingDelete != null) {
         val target = entryPendingDelete!!
         AlertDialog(
@@ -268,6 +321,103 @@ fun VaultScreen(
                 }
             }
         )
+    }
+
+    // Create / Edit Custom Group Dialog
+    if (showCreateGroupDialog || groupBeingEdited != null) {
+        GroupEditorDialog(
+            existingGroup = groupBeingEdited,
+            onDismiss = {
+                showCreateGroupDialog = false
+                groupBeingEdited = null
+            },
+            onSave = { group ->
+                onSaveGroup(group)
+                showCreateGroupDialog = false
+                groupBeingEdited = null
+            }
+        )
+    }
+
+    // Delete Custom Group Confirmation Dialog
+    if (groupPendingDelete != null) {
+        val targetGroup = groupPendingDelete!!
+        AlertDialog(
+            onDismissRequest = { groupPendingDelete = null },
+            icon = {
+                Icon(
+                    imageVector = Icons.Rounded.DeleteOutline,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.error
+                )
+            },
+            title = { Text("Delete group \"${targetGroup.name}\"?") },
+            text = {
+                Text("Passwords inside this group will stay safely saved in your vault under Ungrouped.")
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        onDeleteGroup(targetGroup)
+                        groupPendingDelete = null
+                    },
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = MaterialTheme.colorScheme.error,
+                        contentColor = MaterialTheme.colorScheme.onError
+                    )
+                ) {
+                    Text("Delete Group")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { groupPendingDelete = null }) {
+                    Text(stringResource(R.string.cancel))
+                }
+            }
+        )
+    }
+}
+
+@Composable
+private fun VaultViewModeToggle(
+    viewMode: VaultViewMode,
+    onViewModeChange: (VaultViewMode) -> Unit
+) {
+    val tokens = LocalGlassTokens.current
+    GlassCard(shape = RoundedCornerShape(18.dp)) {
+        Row(
+            modifier = Modifier.padding(4.dp),
+            horizontalArrangement = Arrangement.spacedBy(2.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            listOf(
+                Triple(VaultViewMode.LIST, Icons.AutoMirrored.Rounded.ViewList, "All passwords"),
+                Triple(VaultViewMode.GROUPED, Icons.Rounded.Folder, "Custom groups")
+            ).forEach { (mode, icon, desc) ->
+                val selected = viewMode == mode
+                Box(
+                    modifier = Modifier
+                        .size(38.dp)
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(
+                            if (selected) MaterialTheme.colorScheme.primary.copy(
+                                alpha = if (tokens.isDark) 0.24f else 0.16f
+                            )
+                            else Color.Transparent
+                        )
+                        .clickable { onViewModeChange(mode) }
+                        .testTag("view_mode_${mode.name.lowercase()}"),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = icon,
+                        contentDescription = desc,
+                        tint = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(20.dp)
+                    )
+                }
+            }
+        }
     }
 }
 
@@ -338,8 +488,8 @@ private fun GlassSearchBar(
     modifier: Modifier = Modifier
 ) {
     GlassCard(
-        modifier = modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(20.dp)
+        modifier = modifier,
+        shape = RoundedCornerShape(18.dp)
     ) {
         Row(
             modifier = Modifier
@@ -402,7 +552,7 @@ private fun CategoryFilterStrip(
     val chipColors = FilterChipDefaults.filterChipColors(
         containerColor = tokens.cardFillStart,
         labelColor = MaterialTheme.colorScheme.onSurfaceVariant,
-        selectedContainerColor = MaterialTheme.colorScheme.primary.copy(alpha = if (tokens.isDark) 0.28f else 0.18f),
+        selectedContainerColor = MaterialTheme.colorScheme.primary.copy(alpha = if (tokens.isDark) 0.24f else 0.16f),
         selectedLabelColor = MaterialTheme.colorScheme.primary,
         selectedLeadingIconColor = MaterialTheme.colorScheme.primary
     )
@@ -410,7 +560,7 @@ private fun CategoryFilterStrip(
         enabled = true,
         selected = false,
         borderColor = tokens.borderSubtle,
-        selectedBorderColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.65f)
+        selectedBorderColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.55f)
     )
 
     Row(
@@ -463,8 +613,9 @@ private fun CategoryFilterStrip(
 }
 
 @Composable
-private fun PasswordGlassCard(
+internal fun PasswordGlassCard(
     entry: PasswordEntry,
+    groupBadge: PasswordGroup?,
     onClick: () -> Unit,
     onToggleFavorite: () -> Unit,
     onCopyPassword: () -> Unit
@@ -476,20 +627,16 @@ private fun PasswordGlassCard(
         modifier = Modifier
             .fillMaxWidth()
             .testTag("password_card_${entry.id}"),
-        shape = RoundedCornerShape(22.dp),
+        shape = RoundedCornerShape(20.dp),
         onClick = onClick
     ) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 14.dp, vertical = 14.dp),
+                .padding(horizontal = 14.dp, vertical = 12.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            GlassIconBadge(
-                icon = entry.category.icon,
-                tint = entry.category.accentColor,
-                contentDescription = entry.category.displayName
-            )
+            PasswordEntryAvatar(entry = entry, size = 44.dp)
 
             Spacer(modifier = Modifier.width(12.dp))
 
@@ -527,13 +674,31 @@ private fun PasswordGlassCard(
 
                 Spacer(modifier = Modifier.height(4.dp))
 
-                Text(
-                    text = "••••••••••••",
-                    fontFamily = JetBrainsMonoFontFamily,
-                    fontSize = 11.sp,
-                    letterSpacing = 1.5.sp,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.65f)
-                )
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Text(
+                        text = "••••••••••••",
+                        fontFamily = JetBrainsMonoFontFamily,
+                        fontSize = 11.sp,
+                        letterSpacing = 1.5.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.65f)
+                    )
+                    if (groupBadge != null) {
+                        Text(
+                            text = groupBadge.name,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = groupBadge.accentColor,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier
+                                .clip(CircleShape)
+                                .background(groupBadge.accentColor.copy(alpha = 0.14f))
+                                .padding(horizontal = 7.dp, vertical = 2.dp)
+                        )
+                    }
+                }
             }
 
             IconButton(
@@ -568,6 +733,7 @@ private fun PasswordGlassCard(
 @Composable
 private fun PasswordDetailSheetContent(
     entry: PasswordEntry,
+    group: PasswordGroup?,
     onToggleFavorite: () -> Unit,
     onCopyUsername: () -> Unit,
     onCopyPassword: () -> Unit,
@@ -589,18 +755,12 @@ private fun PasswordDetailSheetContent(
             .padding(bottom = 28.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
-        // Header row
+        // Header row with Brand Logo / Category Avatar
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            GlassIconBadge(
-                icon = entry.category.icon,
-                tint = entry.category.accentColor,
-                contentDescription = entry.category.displayName,
-                size = 52.dp,
-                iconSize = 26.dp
-            )
+            PasswordEntryAvatar(entry = entry, size = 52.dp)
             Spacer(modifier = Modifier.width(14.dp))
             Column(modifier = Modifier.weight(1f)) {
                 Text(
@@ -608,11 +768,20 @@ private fun PasswordDetailSheetContent(
                     style = MaterialTheme.typography.titleLarge,
                     color = MaterialTheme.colorScheme.onSurface
                 )
-                Spacer(modifier = Modifier.height(3.dp))
-                GlassStatusPill(
-                    text = entry.category.displayName,
-                    tint = entry.category.accentColor
-                )
+                Spacer(modifier = Modifier.height(4.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    GlassStatusPill(
+                        text = entry.category.displayName,
+                        tint = entry.category.accentColor
+                    )
+                    if (group != null) {
+                        GlassStatusPill(
+                            text = group.name,
+                            icon = group.icon.icon,
+                            tint = group.accentColor
+                        )
+                    }
+                }
             }
             IconButton(onClick = onToggleFavorite) {
                 Icon(

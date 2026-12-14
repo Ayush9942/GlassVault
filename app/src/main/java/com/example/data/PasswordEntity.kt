@@ -15,7 +15,9 @@ data class PasswordEntity(
     val isFavorite: Boolean = false,
     val strengthScore: Int = 2,
     val createdAt: Long = System.currentTimeMillis(),
-    val updatedAt: Long = System.currentTimeMillis()
+    val updatedAt: Long = System.currentTimeMillis(),
+    val brandLogoId: String = BrandLogo.AUTO,
+    val groupId: Long? = null
 )
 
 data class PasswordEntry(
@@ -29,5 +31,10 @@ data class PasswordEntry(
     val isFavorite: Boolean = false,
     val strengthScore: Int = 2,
     val createdAt: Long = System.currentTimeMillis(),
-    val updatedAt: Long = System.currentTimeMillis()
-)
+    val updatedAt: Long = System.currentTimeMillis(),
+    val brandLogoId: String = BrandLogo.AUTO,
+    val groupId: Long? = null
+) {
+    val resolvedBrandLogo: BrandLogo?
+        get() = BrandLogo.resolve(brandLogoId, title, websiteOrContext)
+}

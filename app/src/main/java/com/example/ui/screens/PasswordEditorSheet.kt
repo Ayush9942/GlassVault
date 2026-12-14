@@ -1,6 +1,9 @@
 package com.example.ui.screens
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -23,12 +26,16 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.Apps
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.CreateNewFolder
 import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material.icons.rounded.Visibility
 import androidx.compose.material.icons.rounded.VisibilityOff
 import androidx.compose.material3.Button
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
@@ -46,16 +53,24 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import com.example.R
+import com.example.data.BrandLogo
 import com.example.data.PasswordCategory
 import com.example.data.PasswordEntry
+import com.example.data.PasswordGroup
 import com.example.security.PasswordStrengthAnalyzer
+import com.example.ui.components.BrandLogoBadge
+import com.example.ui.components.BrandLogoPickerDialog
 import com.example.ui.components.GlassCard
+import com.example.ui.components.GroupEditorDialog
+import com.example.ui.components.PasswordAvatar
 import com.example.ui.components.PasswordStrengthBar
 import com.example.ui.theme.JetBrainsMonoFontFamily
 import com.example.ui.theme.LocalGlassTokens
@@ -64,6 +79,9 @@ import com.example.ui.theme.LocalGlassTokens
 fun PasswordEditorScreen(
     existingEntry: PasswordEntry?,
     prefilledPassword: String?,
+    prefilledGroupId: Long? = null,
+    groups: List<PasswordGroup>,
+    onCreateGroup: (PasswordGroup, (Long) -> Unit) -> Unit,
     onGenerateQuickPassword: () -> String,
     onSave: (PasswordEntry) -> Unit,
     onCancel: () -> Unit,
@@ -75,6 +93,12 @@ fun PasswordEditorScreen(
     var category by remember(existingEntry?.id) {
         mutableStateOf(existingEntry?.category ?: PasswordCategory.LOGIN)
     }
+    var brandLogoId by remember(existingEntry?.id) {
+        mutableStateOf(existingEntry?.brandLogoId ?: BrandLogo.AUTO)
+    }
+    var selectedGroupId by remember(existingEntry?.id, prefilledGroupId) {
+        mutableStateOf(existingEntry?.groupId ?: prefilledGroupId)
+    }
     var username by remember(existingEntry?.id) { mutableStateOf(existingEntry?.username.orEmpty()) }
     var password by remember(existingEntry?.id, prefilledPassword) {
         mutableStateOf(existingEntry?.password ?: prefilledPassword.orEmpty())
@@ -85,9 +109,14 @@ fun PasswordEditorScreen(
     var notes by remember(existingEntry?.id) { mutableStateOf(existingEntry?.notes.orEmpty()) }
     var isFavorite by remember(existingEntry?.id) { mutableStateOf(existingEntry?.isFavorite ?: false) }
     var showPassword by remember { mutableStateOf(prefilledPassword != null) }
+    var showLogoPicker by remember { mutableStateOf(false) }
+    var showCreateGroupDialog by remember { mutableStateOf(false) }
     var titleError by remember { mutableStateOf(false) }
     var passwordError by remember { mutableStateOf(false) }
 
+    val resolvedBrandLogo = remember(brandLogoId, title, website) {
+        BrandLogo.resolve(brandLogoId, title, website)
+    }
     val strengthReport = remember(password) { PasswordStrengthAnalyzer.analyze(password) }
     val tokens = LocalGlassTokens.current
 
@@ -97,6 +126,19 @@ fun PasswordEditorScreen(
         focusedContainerColor = tokens.cardFillStart.copy(alpha = if (tokens.isDark) 0.10f else 0.55f),
         unfocusedContainerColor = tokens.cardFillEnd.copy(alpha = if (tokens.isDark) 0.06f else 0.40f)
     )
+
+    val quickBrands = remember {
+        listOf(
+            BrandLogo.GOOGLE,
+            BrandLogo.GMAIL,
+            BrandLogo.INSTAGRAM,
+            BrandLogo.YOUTUBE,
+            BrandLogo.WHATSAPP,
+            BrandLogo.TELEGRAM,
+            BrandLogo.GITHUB,
+            BrandLogo.NETFLIX
+        )
+    }
 
     Box(
         modifier = modifier
@@ -146,7 +188,7 @@ fun PasswordEditorScreen(
                 )
             }
 
-            Spacer(modifier = Modifier.height(16.dp))
+            Spacer(modifier = Modifier.height(14.dp))
 
             Column(
                 modifier = Modifier
@@ -154,28 +196,158 @@ fun PasswordEditorScreen(
                     .verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(14.dp)
             ) {
-                // Category selector
-                Text(
-                    text = "Password Type",
-                    style = MaterialTheme.typography.labelLarge,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
+                // App Logo Quick-Picker Glass Card
+                GlassCard(modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(22.dp)) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(14.dp),
+                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            PasswordAvatar(
+                                brandLogo = resolvedBrandLogo,
+                                fallbackCategory = category,
+                                size = 48.dp
+                            )
+                            Spacer(modifier = Modifier.width(12.dp))
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = "App Logo",
+                                    style = MaterialTheme.typography.titleSmall,
+                                    color = MaterialTheme.colorScheme.onSurface
+                                )
+                                val subtitle = when {
+                                    brandLogoId == BrandLogo.AUTO && resolvedBrandLogo != null ->
+                                        "Auto-matched: ${resolvedBrandLogo.displayName}"
+                                    brandLogoId == BrandLogo.AUTO ->
+                                        "Auto-detects from title or pick below"
+                                    brandLogoId == BrandLogo.NONE ->
+                                        "Using ${category.displayName} icon"
+                                    else ->
+                                        resolvedBrandLogo?.displayName ?: "Custom"
+                                }
+                                Text(
+                                    text = subtitle,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                            FilledTonalButton(
+                                onClick = { showLogoPicker = true },
+                                shape = CircleShape,
+                                modifier = Modifier.testTag("open_logo_picker_button")
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Apps,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text("All Logos")
+                            }
+                        }
 
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    PasswordCategory.entries.forEach { item ->
-                        val selected = item == category
+                        // Popular 1-tap logo strip
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            quickBrands.forEach { brand ->
+                                val selected = resolvedBrandLogo == brand
+                                Box(
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(14.dp))
+                                        .border(
+                                            width = if (selected) 1.5.dp else 0.dp,
+                                            color = if (selected) MaterialTheme.colorScheme.primary else Color.Transparent,
+                                            shape = RoundedCornerShape(14.dp)
+                                        )
+                                        .background(
+                                            if (selected) MaterialTheme.colorScheme.primary.copy(alpha = 0.12f)
+                                            else Color.Transparent
+                                        )
+                                        .clickable {
+                                            brandLogoId = brand.id
+                                            if (title.isBlank()) {
+                                                title = brand.displayName
+                                                titleError = false
+                                            }
+                                        }
+                                        .padding(3.dp)
+                                        .testTag("quick_logo_${brand.id.lowercase()}")
+                                ) {
+                                    BrandLogoBadge(logo = brand, size = 38.dp)
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // Custom Group Selector
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        text = "Custom Group",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
                         FilterChip(
-                            selected = selected,
-                            onClick = { category = item },
-                            label = { Text(item.displayName) },
+                            selected = selectedGroupId == null,
+                            onClick = { selectedGroupId = null },
+                            label = { Text("No Group") },
+                            shape = CircleShape,
+                            colors = FilterChipDefaults.filterChipColors(
+                                containerColor = tokens.cardFillStart,
+                                selectedContainerColor = MaterialTheme.colorScheme.primary.copy(
+                                    alpha = if (tokens.isDark) 0.24f else 0.16f
+                                ),
+                                selectedLabelColor = MaterialTheme.colorScheme.primary
+                            )
+                        )
+                        groups.forEach { group ->
+                            val selected = selectedGroupId == group.id
+                            FilterChip(
+                                selected = selected,
+                                onClick = { selectedGroupId = group.id },
+                                label = { Text(group.name) },
+                                leadingIcon = {
+                                    Icon(
+                                        imageVector = group.icon.icon,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                },
+                                shape = CircleShape,
+                                colors = FilterChipDefaults.filterChipColors(
+                                    containerColor = tokens.cardFillStart,
+                                    selectedContainerColor = group.accentColor.copy(
+                                        alpha = if (tokens.isDark) 0.26f else 0.18f
+                                    ),
+                                    selectedLabelColor = group.accentColor,
+                                    selectedLeadingIconColor = group.accentColor
+                                ),
+                                modifier = Modifier.testTag("editor_group_chip_${group.id}")
+                            )
+                        }
+                        FilterChip(
+                            selected = false,
+                            onClick = { showCreateGroupDialog = true },
+                            label = { Text("New Group") },
                             leadingIcon = {
                                 Icon(
-                                    imageVector = item.icon,
+                                    imageVector = Icons.Rounded.CreateNewFolder,
                                     contentDescription = null,
                                     modifier = Modifier.size(16.dp)
                                 )
@@ -183,11 +355,50 @@ fun PasswordEditorScreen(
                             shape = CircleShape,
                             colors = FilterChipDefaults.filterChipColors(
                                 containerColor = tokens.cardFillStart,
-                                selectedContainerColor = item.accentColor.copy(alpha = if (tokens.isDark) 0.28f else 0.20f),
-                                selectedLabelColor = item.accentColor,
-                                selectedLeadingIconColor = item.accentColor
-                            )
+                                labelColor = MaterialTheme.colorScheme.primary,
+                                iconColor = MaterialTheme.colorScheme.primary
+                            ),
+                            modifier = Modifier.testTag("editor_new_group_button")
                         )
+                    }
+                }
+
+                // Category selector
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        text = "Password Type",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        PasswordCategory.entries.forEach { item ->
+                            val selected = item == category
+                            FilterChip(
+                                selected = selected,
+                                onClick = { category = item },
+                                label = { Text(item.displayName) },
+                                leadingIcon = {
+                                    Icon(
+                                        imageVector = item.icon,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                },
+                                shape = CircleShape,
+                                colors = FilterChipDefaults.filterChipColors(
+                                    containerColor = tokens.cardFillStart,
+                                    selectedContainerColor = item.accentColor.copy(alpha = if (tokens.isDark) 0.24f else 0.18f),
+                                    selectedLabelColor = item.accentColor,
+                                    selectedLeadingIconColor = item.accentColor
+                                )
+                            )
+                        }
                     }
                 }
 
@@ -206,7 +417,7 @@ fun PasswordEditorScreen(
                                 titleError = false
                             },
                             label = { Text("Title *") },
-                            placeholder = { Text("e.g. Home Wi-Fi, Gmail, Bank Card") },
+                            placeholder = { Text("e.g. Google, Gmail, Home Wi-Fi, Bank Card") },
                             isError = titleError,
                             supportingText = if (titleError) {
                                 { Text("Please enter a title for this password") }
@@ -380,7 +591,9 @@ fun PasswordEditorScreen(
                                     websiteOrContext = website.trim(),
                                     notes = notes.trim(),
                                     isFavorite = isFavorite,
-                                    createdAt = existingEntry?.createdAt ?: System.currentTimeMillis()
+                                    createdAt = existingEntry?.createdAt ?: System.currentTimeMillis(),
+                                    brandLogoId = brandLogoId,
+                                    groupId = selectedGroupId
                                 )
                             )
                         }
@@ -410,5 +623,32 @@ fun PasswordEditorScreen(
                 Spacer(modifier = Modifier.height(24.dp))
             }
         }
+    }
+
+    if (showLogoPicker) {
+        BrandLogoPickerDialog(
+            selectedLogoId = brandLogoId,
+            fallbackCategory = category,
+            onSelectLogo = { chosenId, displayName ->
+                brandLogoId = chosenId
+                if (title.isBlank() && !displayName.isNullOrBlank()) {
+                    title = displayName
+                    titleError = false
+                }
+            },
+            onDismiss = { showLogoPicker = false }
+        )
+    }
+
+    if (showCreateGroupDialog) {
+        GroupEditorDialog(
+            onDismiss = { showCreateGroupDialog = false },
+            onSave = { newGroup ->
+                showCreateGroupDialog = false
+                onCreateGroup(newGroup) { createdId ->
+                    selectedGroupId = createdId
+                }
+            }
+        )
     }
 }

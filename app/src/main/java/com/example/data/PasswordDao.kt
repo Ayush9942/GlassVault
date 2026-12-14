@@ -25,6 +25,9 @@ interface PasswordDao {
     @Query("UPDATE passwords SET isFavorite = :isFavorite, updatedAt = :updatedAt WHERE id = :id")
     suspend fun setFavorite(id: Long, isFavorite: Boolean, updatedAt: Long)
 
+    @Query("UPDATE passwords SET groupId = NULL WHERE groupId = :groupId")
+    suspend fun clearGroupAssignment(groupId: Long)
+
     @Query("DELETE FROM passwords WHERE id = :id")
     suspend fun deleteById(id: Long)
 

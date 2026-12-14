@@ -1,6 +1,7 @@
 package com.example.data
 
 import androidx.room.migration.Migration
+import androidx.sqlite.db.SupportSQLiteDatabase
 
 /**
  * Central registry for non-destructive Room database migrations.
@@ -14,14 +15,25 @@ import androidx.room.migration.Migration
  */
 object VaultMigrations {
 
-    // Example template for future schema upgrades:
-    // val MIGRATION_1_2 = object : Migration(1, 2) {
-    //     override fun migrate(db: SupportSQLiteDatabase) {
-    //         db.execSQL("ALTER TABLE passwords ADD COLUMN tags TEXT NOT NULL DEFAULT ''")
-    //     }
-    // }
+    val MIGRATION_1_2 = object : Migration(1, 2) {
+        override fun migrate(db: SupportSQLiteDatabase) {
+            db.execSQL(
+                """
+                CREATE TABLE IF NOT EXISTS `password_groups` (
+                    `id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                    `name` TEXT NOT NULL,
+                    `iconKey` TEXT NOT NULL,
+                    `colorHex` INTEGER NOT NULL,
+                    `createdAt` INTEGER NOT NULL
+                )
+                """.trimIndent()
+            )
+            db.execSQL("ALTER TABLE `passwords` ADD COLUMN `brandLogoId` TEXT NOT NULL DEFAULT 'AUTO'")
+            db.execSQL("ALTER TABLE `passwords` ADD COLUMN `groupId` INTEGER DEFAULT NULL")
+        }
+    }
 
     val ALL_MIGRATIONS: Array<Migration> = arrayOf(
-        // Register future migrations here in ascending version order
+        MIGRATION_1_2
     )
 }

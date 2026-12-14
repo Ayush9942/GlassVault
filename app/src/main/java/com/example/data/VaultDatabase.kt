@@ -6,12 +6,13 @@ import androidx.room.Room
 import androidx.room.RoomDatabase
 
 @Database(
-    entities = [PasswordEntity::class],
-    version = 1,
+    entities = [PasswordEntity::class, PasswordGroupEntity::class],
+    version = 2,
     exportSchema = false
 )
 abstract class VaultDatabase : RoomDatabase() {
     abstract fun passwordDao(): PasswordDao
+    abstract fun passwordGroupDao(): PasswordGroupDao
 
     companion object {
         @Volatile
