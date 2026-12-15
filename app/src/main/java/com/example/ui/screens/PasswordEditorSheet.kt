@@ -593,7 +593,8 @@ fun PasswordEditorScreen(
                                     isFavorite = isFavorite,
                                     createdAt = existingEntry?.createdAt ?: System.currentTimeMillis(),
                                     brandLogoId = brandLogoId,
-                                    groupId = selectedGroupId
+                                    groupId = selectedGroupId,
+                                    packageName = existingEntry?.packageName.orEmpty()
                                 )
                             )
                         }

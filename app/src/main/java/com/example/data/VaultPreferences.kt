@@ -37,7 +37,10 @@ data class VaultSettings(
     val pinHash: String? = null,
     val screenPrivacyEnabled: Boolean = false,
     val autoClearClipboard: Boolean = true,
-    val autoLockOnBackground: Boolean = true
+    val autoLockOnBackground: Boolean = true,
+    val autofillEnabled: Boolean = true,
+    val autofillAutoSaveEnabled: Boolean = true,
+    val autofillRequireBiometric: Boolean = false
 ) {
     val isPinEnabled: Boolean get() = !pinHash.isNullOrBlank()
 }
@@ -51,6 +54,9 @@ class VaultPreferences(private val context: Context) {
         val SCREEN_PRIVACY = booleanPreferencesKey("screen_privacy")
         val AUTO_CLEAR_CLIPBOARD = booleanPreferencesKey("auto_clear_clipboard")
         val AUTO_LOCK_BACKGROUND = booleanPreferencesKey("auto_lock_background")
+        val AUTOFILL_ENABLED = booleanPreferencesKey("autofill_enabled")
+        val AUTOFILL_AUTO_SAVE = booleanPreferencesKey("autofill_auto_save")
+        val AUTOFILL_REQUIRE_BIOMETRIC = booleanPreferencesKey("autofill_require_biometric")
     }
 
     val settingsFlow: Flow<VaultSettings> = context.vaultDataStore.data.map { prefs ->
@@ -60,7 +66,10 @@ class VaultPreferences(private val context: Context) {
             pinHash = prefs[Keys.PIN_HASH],
             screenPrivacyEnabled = prefs[Keys.SCREEN_PRIVACY] ?: false,
             autoClearClipboard = prefs[Keys.AUTO_CLEAR_CLIPBOARD] ?: true,
-            autoLockOnBackground = prefs[Keys.AUTO_LOCK_BACKGROUND] ?: true
+            autoLockOnBackground = prefs[Keys.AUTO_LOCK_BACKGROUND] ?: true,
+            autofillEnabled = prefs[Keys.AUTOFILL_ENABLED] ?: true,
+            autofillAutoSaveEnabled = prefs[Keys.AUTOFILL_AUTO_SAVE] ?: true,
+            autofillRequireBiometric = prefs[Keys.AUTOFILL_REQUIRE_BIOMETRIC] ?: false
         )
     }
 
@@ -88,5 +97,17 @@ class VaultPreferences(private val context: Context) {
 
     suspend fun setAutoLockOnBackground(enabled: Boolean) {
         context.vaultDataStore.edit { it[Keys.AUTO_LOCK_BACKGROUND] = enabled }
+    }
+
+    suspend fun setAutofillEnabled(enabled: Boolean) {
+        context.vaultDataStore.edit { it[Keys.AUTOFILL_ENABLED] = enabled }
+    }
+
+    suspend fun setAutofillAutoSaveEnabled(enabled: Boolean) {
+        context.vaultDataStore.edit { it[Keys.AUTOFILL_AUTO_SAVE] = enabled }
+    }
+
+    suspend fun setAutofillRequireBiometric(enabled: Boolean) {
+        context.vaultDataStore.edit { it[Keys.AUTOFILL_REQUIRE_BIOMETRIC] = enabled }
     }
 }

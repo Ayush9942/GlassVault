@@ -1,8 +1,13 @@
 package com.example
 
+import android.text.InputType
+import com.example.autofill.AutofillFieldClassifier
+import com.example.autofill.AutofillFieldKind
+import com.example.autofill.CredentialMatcher
 import com.example.data.BrandLogo
 import com.example.data.GroupIconOption
 import com.example.data.PasswordCategory
+import com.example.data.PasswordEntry
 import com.example.data.ThemeMode
 import com.example.data.VaultMigrations
 import com.example.data.VaultViewMode
@@ -158,9 +163,130 @@ class VaultRegressionTest {
     }
 
     @Test
-    fun `non-destructive room migrations cover schema upgrade from v1 to v2`() {
+    fun `non-destructive room migrations cover schema upgrades from v1 to v3`() {
         assertTrue(
             VaultMigrations.ALL_MIGRATIONS.any { it.startVersion == 1 && it.endVersion == 2 }
+        )
+        assertTrue(
+            VaultMigrations.ALL_MIGRATIONS.any { it.startVersion == 2 && it.endVersion == 3 }
+        )
+    }
+
+    @Test
+    fun `credential matcher normalizes domains and matches by package and URL safely`() {
+        assertEquals("accounts.google.com", CredentialMatcher.extractHost("https://www.Accounts.Google.com:443/signin"))
+        assertEquals("google.com", CredentialMatcher.extractRegistrableDomain("https://mail.google.com/mail"))
+        assertEquals("mybank.co.uk", CredentialMatcher.extractRegistrableDomain("https://login.mybank.co.uk/auth"))
+        assertNull(CredentialMatcher.extractHost("Home Wi-Fi Router"))
+
+        val githubEntry = PasswordEntry(
+            id = 1L,
+            title = "GitHub",
+            username = "ayush9942",
+            password = "secret",
+            websiteOrContext = "https://github.com/login",
+            packageName = "com.github.android"
+        )
+        val instaEntry = PasswordEntry(
+            id = 2L,
+            title = "Instagram",
+            username = "ayush",
+            password = "secret",
+            websiteOrContext = "instagram.com"
+        )
+        val bankEntry = PasswordEntry(
+            id = 3L,
+            title = "UK Bank",
+            username = "user@bank.co.uk",
+            password = "secret",
+            websiteOrContext = "https://online.mybank.co.uk"
+        )
+        val entries = listOf(githubEntry, instaEntry, bankEntry)
+
+        // Exact package match for native Android app
+        val pkgMatches = CredentialMatcher.matchEntries(entries, "com.github.android", null)
+        assertEquals(listOf(githubEntry), pkgMatches)
+
+        // Chrome website match by registrable domain
+        val webMatches = CredentialMatcher.matchEntries(entries, "com.android.chrome", "login.mybank.co.uk")
+        assertEquals(listOf(bankEntry), webMatches)
+
+        // Strict browser isolation: never return unrelated passwords when Chrome has no webDomain
+        val emptyBrowserMatches = CredentialMatcher.matchEntries(entries, "com.android.chrome", null)
+        assertTrue(emptyBrowserMatches.isEmpty())
+
+        // Duplicate detection for save-vs-update prompt
+        val dup = CredentialMatcher.findDuplicateForUpdate(entries, "ayush9942", "github.com", "com.android.chrome")
+        assertEquals(githubEntry.id, dup?.id)
+        assertEquals("GitHub", CredentialMatcher.suggestTitle("github.com", "com.android.chrome"))
+    }
+
+    @Test
+    fun `autofill field classifier detects login and registration inputs while ignoring search and OTP`() {
+        assertEquals(
+            AutofillFieldKind.EMAIL,
+            AutofillFieldClassifier.classify(
+                autofillHints = arrayOf("emailAddress"),
+                inputType = 0,
+                htmlTag = null,
+                htmlType = null,
+                htmlAutocomplete = null,
+                htmlName = null,
+                idEntry = null,
+                hint = null
+            )
+        )
+        assertEquals(
+            AutofillFieldKind.NEW_PASSWORD,
+            AutofillFieldClassifier.classify(
+                autofillHints = null,
+                inputType = 0,
+                htmlTag = "input",
+                htmlType = "password",
+                htmlAutocomplete = "new-password",
+                htmlName = "pwd",
+                idEntry = null,
+                hint = null
+            )
+        )
+        assertEquals(
+            AutofillFieldKind.PASSWORD,
+            AutofillFieldClassifier.classify(
+                autofillHints = null,
+                inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD,
+                htmlTag = null,
+                htmlType = null,
+                htmlAutocomplete = null,
+                htmlName = null,
+                idEntry = "login_pass",
+                hint = null
+            )
+        )
+        assertEquals(
+            AutofillFieldKind.NONE,
+            AutofillFieldClassifier.classify(
+                autofillHints = null,
+                inputType = InputType.TYPE_CLASS_TEXT,
+                htmlTag = "input",
+                htmlType = "search",
+                htmlAutocomplete = null,
+                htmlName = "search_query",
+                idEntry = "search_box",
+                hint = "Search"
+            )
+        )
+        assertEquals(
+            AutofillFieldKind.NONE,
+            AutofillFieldClassifier.classify(
+                autofillHints = null,
+                inputType = InputType.TYPE_CLASS_NUMBER,
+                htmlTag = "input",
+                htmlType = "text",
+                htmlAutocomplete = "one-time-code",
+                htmlName = "otp",
+                idEntry = "otp_input",
+                hint = "Enter 6-digit OTP"
+            )
         )
     }
 }

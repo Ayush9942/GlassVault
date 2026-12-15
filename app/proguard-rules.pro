@@ -16,5 +16,10 @@
     <fields>;
 }
 
+# Keep Android Autofill Service & Android 14+ Credential Provider entry points
+-keep class com.example.autofill.GlassVaultAutofillService { *; }
+-keep class com.example.credential.GlassVaultCredentialProviderService { *; }
+-keep class androidx.credentials.provider.** { *; }
+
 # Hide original source file names while keeping minimal line info
 -renamesourcefileattribute SourceFile

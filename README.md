@@ -35,9 +35,16 @@ fi
 ./gradlew assembleRelease
 ```
 
-## GitHub Actions CI Build
+## GitHub Actions CI Build & Signed Releases
 
-This repository includes a ready-to-run workflow at `.github/workflows/android-build.yml`. On every push or pull request (or via manual trigger in the **Actions** tab), GitHub Actions runs the regression test suite (`./gradlew testDebugUnitTest`) to verify no existing features break, then builds the R8-compressed, resource-shrunk release APK and uploads it as **`GlassVault-release-apk`**. You can optionally configure `KEYSTORE_BASE64`, `STORE_PASSWORD`, and `KEY_PASSWORD` in repository secrets to sign with your own release key; otherwise, CI signs automatically with a generated key.
+This repository includes an automated workflow at `.github/workflows/android-build.yml` that runs the regression test suite (`./gradlew testDebugUnitTest`), increments `versionCode` automatically for seamless in-place updates, builds the R8-compressed release APK, verifies its signing certificate, and uploads **`GlassVault-v<version>-apk`**.
+
+To make every future APK update install smoothly over the previous version, add these three secrets under **GitHub Repo → Settings → Secrets and variables → Actions**:
+- `KEYSTORE_BASE64` — Base64-encoded contents of your `my-upload-key.jks` file (key alias `upload`)
+- `STORE_PASSWORD` — Your keystore password
+- `KEY_PASSWORD` — Your key password
+
+When you push a Git tag like `v1.2.0`, GitHub Actions automatically builds a permanently signed APK and publishes it as a GitHub Release.
 
 See [ARCHITECTURE.md](ARCHITECTURE.md) for guidelines on adding new features safely without conflicting with existing modules or stored user data.
 

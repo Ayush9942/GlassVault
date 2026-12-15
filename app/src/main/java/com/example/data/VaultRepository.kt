@@ -25,6 +25,39 @@ class VaultRepository(
         }
         .flowOn(Dispatchers.Default)
 
+    suspend fun getAllEntriesOnce(): List<PasswordEntry> = withContext(Dispatchers.Default) {
+        dao.getAllOnce().map { it.toDomain() }
+    }
+
+    /**
+     * Returns entries with metadata only (empty password/notes) so Autofill / Credential Provider
+     * query phases never decrypt secrets before user selection and authentication.
+     */
+    suspend fun getAllMetadataOnce(): List<PasswordEntry> = withContext(Dispatchers.IO) {
+        dao.getAllOnce().map { entity ->
+            PasswordEntry(
+                id = entity.id,
+                title = entity.title,
+                category = PasswordCategory.fromName(entity.category),
+                username = entity.username,
+                password = "",
+                websiteOrContext = entity.websiteOrContext,
+                notes = "",
+                isFavorite = entity.isFavorite,
+                strengthScore = entity.strengthScore,
+                createdAt = entity.createdAt,
+                updatedAt = entity.updatedAt,
+                brandLogoId = entity.brandLogoId,
+                groupId = entity.groupId,
+                packageName = entity.packageName
+            )
+        }
+    }
+
+    suspend fun getEntryById(id: Long): PasswordEntry? = withContext(Dispatchers.Default) {
+        dao.getById(id)?.toDomain()
+    }
+
     suspend fun saveEntry(entry: PasswordEntry): Long = withContext(Dispatchers.Default) {
         val now = System.currentTimeMillis()
         val strength = PasswordStrengthAnalyzer.analyze(entry.password).level.score
@@ -41,7 +74,8 @@ class VaultRepository(
             createdAt = if (entry.id == 0L) now else entry.createdAt,
             updatedAt = now,
             brandLogoId = entry.brandLogoId.ifBlank { BrandLogo.AUTO },
-            groupId = entry.groupId
+            groupId = entry.groupId,
+            packageName = entry.packageName.trim()
         )
         if (entry.id == 0L) {
             dao.insert(entity)
@@ -99,7 +133,8 @@ class VaultRepository(
         createdAt = createdAt,
         updatedAt = updatedAt,
         brandLogoId = brandLogoId,
-        groupId = groupId
+        groupId = groupId,
+        packageName = packageName
     )
 
     private fun PasswordGroupEntity.toDomain(): PasswordGroup = PasswordGroup(

@@ -87,6 +87,10 @@ fun SettingsScreen(
     onAutoLockChange: (Boolean) -> Unit,
     onAutoClearClipboardChange: (Boolean) -> Unit,
     onScreenPrivacyChange: (Boolean) -> Unit,
+    onAutofillEnabledChange: (Boolean) -> Unit,
+    onAutofillAutoSaveChange: (Boolean) -> Unit,
+    onAutofillRequireBiometricChange: (Boolean) -> Unit,
+    onFeedbackMessage: (String) -> Unit,
     onExportBackup: (uri: Uri, passphrase: String?) -> Unit,
     onImportBackup: (uri: Uri, onPassphraseRequired: (String) -> Unit) -> Unit,
     onDecryptAndImportBackup: (rawContent: String, passphrase: String, onResult: (String?) -> Unit) -> Unit,
@@ -280,6 +284,15 @@ fun SettingsScreen(
                     }
                 }
             }
+
+            // Autofill & Credential Manager Integration Card
+            AutofillSettingsCard(
+                settings = settings,
+                onAutofillEnabledChange = onAutofillEnabledChange,
+                onAutoSaveChange = onAutofillAutoSaveChange,
+                onRequireBiometricChange = onAutofillRequireBiometricChange,
+                onFeedbackMessage = onFeedbackMessage
+            )
 
             // Glass Appearance Mode Card
             GlassCard(modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(24.dp)) {

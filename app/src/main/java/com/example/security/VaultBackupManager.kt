@@ -110,6 +110,9 @@ object VaultBackupManager {
                     put("createdAt", entry.createdAt)
                     put("updatedAt", entry.updatedAt)
                     put("brandLogoId", entry.brandLogoId)
+                    if (entry.packageName.isNotBlank()) {
+                        put("packageName", entry.packageName)
+                    }
                     val gName = entry.groupId?.let { groupNameById[it] }
                     if (!gName.isNullOrBlank()) {
                         put("groupName", gName)
@@ -219,7 +222,8 @@ object VaultBackupManager {
                                     isFavorite = item.optBoolean("isFavorite", false),
                                     createdAt = item.optLong("createdAt", System.currentTimeMillis()),
                                     updatedAt = item.optLong("updatedAt", System.currentTimeMillis()),
-                                    brandLogoId = item.optString("brandLogoId", BrandLogo.AUTO).ifBlank { BrandLogo.AUTO }
+                                    brandLogoId = item.optString("brandLogoId", BrandLogo.AUTO).ifBlank { BrandLogo.AUTO },
+                                    packageName = item.optString("packageName").trim()
                                 ),
                                 groupName = groupName
                             )

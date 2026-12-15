@@ -17,7 +17,8 @@ data class PasswordEntity(
     val createdAt: Long = System.currentTimeMillis(),
     val updatedAt: Long = System.currentTimeMillis(),
     val brandLogoId: String = BrandLogo.AUTO,
-    val groupId: Long? = null
+    val groupId: Long? = null,
+    val packageName: String = ""
 )
 
 data class PasswordEntry(
@@ -33,8 +34,9 @@ data class PasswordEntry(
     val createdAt: Long = System.currentTimeMillis(),
     val updatedAt: Long = System.currentTimeMillis(),
     val brandLogoId: String = BrandLogo.AUTO,
-    val groupId: Long? = null
+    val groupId: Long? = null,
+    val packageName: String = ""
 ) {
     val resolvedBrandLogo: BrandLogo?
-        get() = BrandLogo.resolve(brandLogoId, title, websiteOrContext)
+        get() = BrandLogo.resolve(brandLogoId, title, "$websiteOrContext $packageName")
 }

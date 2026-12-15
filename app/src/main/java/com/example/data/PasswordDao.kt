@@ -13,6 +13,9 @@ interface PasswordDao {
     @Query("SELECT * FROM passwords ORDER BY isFavorite DESC, updatedAt DESC")
     fun observeAll(): Flow<List<PasswordEntity>>
 
+    @Query("SELECT * FROM passwords ORDER BY isFavorite DESC, updatedAt DESC")
+    suspend fun getAllOnce(): List<PasswordEntity>
+
     @Query("SELECT * FROM passwords WHERE id = :id LIMIT 1")
     suspend fun getById(id: Long): PasswordEntity?
 

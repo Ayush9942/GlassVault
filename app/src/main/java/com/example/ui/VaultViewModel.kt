@@ -397,6 +397,22 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch { preferences.setAutoLockOnBackground(enabled) }
     }
 
+    fun setAutofillEnabled(enabled: Boolean) {
+        viewModelScope.launch { preferences.setAutofillEnabled(enabled) }
+    }
+
+    fun setAutofillAutoSaveEnabled(enabled: Boolean) {
+        viewModelScope.launch { preferences.setAutofillAutoSaveEnabled(enabled) }
+    }
+
+    fun setAutofillRequireBiometric(enabled: Boolean) {
+        viewModelScope.launch { preferences.setAutofillRequireBiometric(enabled) }
+    }
+
+    fun showMessage(message: String) {
+        _snackbarMessages.tryEmit(message)
+    }
+
     fun setMasterPin(pin: String) {
         viewModelScope.launch {
             val hashed = crypto.hashPin(pin)

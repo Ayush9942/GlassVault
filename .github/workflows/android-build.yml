@@ -2,8 +2,16 @@ name: Android Build
 
 on:
   push:
+    branches:
+      - main
+      - master
+    tags:
+      - "v*"
   pull_request:
   workflow_dispatch:
+
+permissions:
+  contents: write
 
 concurrency:
   group: android-build-${{ github.ref }}
@@ -11,7 +19,7 @@ concurrency:
 
 jobs:
   build:
-    name: Build R8 Release APK
+    name: Build Signed R8 Release APK
     runs-on: ubuntu-latest
 
     steps:
@@ -35,23 +43,43 @@ jobs:
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v4
 
+      - name: Configure automatic version code & name
+        run: |
+          VERSION_CODE=$((100 + GITHUB_RUN_NUMBER))
+          if [[ "${GITHUB_REF}" == refs/tags/v* ]]; then
+            VERSION_NAME="${GITHUB_REF_NAME#v}"
+          else
+            VERSION_NAME="1.1.${GITHUB_RUN_NUMBER}"
+          fi
+          echo "APP_VERSION_CODE=${VERSION_CODE}" >> "$GITHUB_ENV"
+          echo "APP_VERSION_NAME=${VERSION_NAME}" >> "$GITHUB_ENV"
+          echo "Building GlassVault v${VERSION_NAME} (versionCode ${VERSION_CODE})"
+
       - name: Prepare release signing keystore
         env:
           KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
           STORE_PASSWORD: ${{ secrets.STORE_PASSWORD }}
           KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
         run: |
-          if [ -n "$KEYSTORE_BASE64" ]; then
-            echo "$KEYSTORE_BASE64" | base64 -d > my-upload-key.jks
+          if [ -n "$KEYSTORE_BASE64" ] && [ -n "$STORE_PASSWORD" ] && [ -n "$KEY_PASSWORD" ]; then
+            printf '%s' "$KEYSTORE_BASE64" | tr -d '[:space:]' | base64 -d > my-upload-key.jks
             echo "STORE_PASSWORD=$STORE_PASSWORD" >> "$GITHUB_ENV"
             echo "KEY_PASSWORD=$KEY_PASSWORD" >> "$GITHUB_ENV"
+            echo "SIGNED_WITH_RELEASE_KEY=true" >> "$GITHUB_ENV"
+            echo "Using permanent release keystore from GitHub Secrets (in-place updates supported)."
           else
+            if [[ "${GITHUB_REF}" == refs/tags/v* ]]; then
+              echo "::error::Tagged releases require KEYSTORE_BASE64, STORE_PASSWORD, and KEY_PASSWORD in GitHub repository secrets so future updates install smoothly."
+              exit 1
+            fi
+            echo "::warning::Permanent signing secrets (KEYSTORE_BASE64, STORE_PASSWORD, KEY_PASSWORD) are not configured yet. Using a temporary CI key — APKs built with a temporary key cannot be updated in-place later."
             keytool -genkeypair -v -keystore my-upload-key.jks \
               -storepass glassvault-ci -alias upload -keypass glassvault-ci \
               -keyalg RSA -keysize 2048 -validity 10000 \
               -dname "CN=GlassVault CI,O=GlassVault,C=US"
             echo "STORE_PASSWORD=glassvault-ci" >> "$GITHUB_ENV"
             echo "KEY_PASSWORD=glassvault-ci" >> "$GITHUB_ENV"
+            echo "SIGNED_WITH_RELEASE_KEY=false" >> "$GITHUB_ENV"
           fi
 
       - name: Grant execute permission for gradlew
@@ -60,13 +88,51 @@ jobs:
       - name: Run Regression & Unit Tests
         run: ./gradlew testDebugUnitTest --stacktrace
 
-      - name: Build R8-Optimized Release APK
+      - name: Build R8-Optimized Signed Release APK
         run: ./gradlew assembleRelease --stacktrace
+
+      - name: Verify APK signature & write summary
+        run: |
+          APK_PATH=$(find app/build/outputs/apk/release -name "*.apk" | head -n 1)
+          if [ -z "$APK_PATH" ]; then
+            echo "::error::Release APK not found"
+            exit 1
+          fi
+
+          OUT_APK="app/build/outputs/apk/release/GlassVault-v${APP_VERSION_NAME}.apk"
+          cp "$APK_PATH" "$OUT_APK"
+          echo "RELEASE_APK_PATH=${OUT_APK}" >> "$GITHUB_ENV"
+
+          APKSIGNER=$(find "${ANDROID_SDK_ROOT:-$ANDROID_HOME}/build-tools" -name apksigner 2>/dev/null | sort -V | tail -n 1)
+          CERT_INFO="Verified via Gradle release signing"
+          if [ -n "$APKSIGNER" ]; then
+            CERT_INFO=$("$APKSIGNER" verify --print-certs "$OUT_APK" | grep -E "SHA-256|DN:" || true)
+          fi
+
+          APK_SIZE=$(du -h "$OUT_APK" | cut -f1)
+          {
+            echo "### GlassVault Release Build"
+            echo "- **Version**: \`v${APP_VERSION_NAME}\` (versionCode \`${APP_VERSION_CODE}\`)"
+            echo "- **APK Size**: \`${APK_SIZE}\`"
+            echo "- **Permanent Release Key**: \`${SIGNED_WITH_RELEASE_KEY}\`"
+            echo '```'
+            echo "$CERT_INFO"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
 
       - name: Upload Release APK artifact
         uses: actions/upload-artifact@v4
         with:
-          name: GlassVault-release-apk
-          path: app/build/outputs/apk/release/*.apk
+          name: GlassVault-v${{ env.APP_VERSION_NAME }}-apk
+          path: ${{ env.RELEASE_APK_PATH }}
           if-no-files-found: error
-          retention-days: 14
+          retention-days: 30
+
+      - name: Publish GitHub Release on version tag
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh release create "${GITHUB_REF_NAME}" "${RELEASE_APK_PATH}" \
+            --title "GlassVault ${GITHUB_REF_NAME}" \
+            --generate-notes
