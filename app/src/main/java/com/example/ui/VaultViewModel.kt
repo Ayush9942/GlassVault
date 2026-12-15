@@ -223,6 +223,15 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    fun assignEntriesToGroup(entryIds: List<Long>, group: PasswordGroup) {
+        if (entryIds.isEmpty()) return
+        viewModelScope.launch {
+            repository.assignEntriesToGroup(entryIds, group.id)
+            val label = if (entryIds.size == 1) "1 password" else "${entryIds.size} passwords"
+            _snackbarMessages.tryEmit("Added $label to \"${group.name}\"")
+        }
+    }
+
     fun clearAllEntries() {
         viewModelScope.launch {
             repository.clearAll()

@@ -24,6 +24,7 @@ import androidx.compose.material.icons.rounded.ExpandLess
 import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.FolderOff
 import androidx.compose.material.icons.rounded.MoreVert
+import androidx.compose.material.icons.automirrored.rounded.PlaylistAdd
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilledTonalButton
@@ -62,6 +63,7 @@ fun VaultGroupedList(
     onEditGroupClick: (PasswordGroup) -> Unit,
     onDeleteGroupClick: (PasswordGroup) -> Unit,
     onAddPasswordInGroup: (groupId: Long) -> Unit,
+    onAddExistingInGroup: (PasswordGroup) -> Unit,
     onEntryClick: (PasswordEntry) -> Unit,
     onToggleFavorite: (PasswordEntry) -> Unit,
     onCopyPassword: (PasswordEntry) -> Unit,
@@ -159,6 +161,7 @@ fun VaultGroupedList(
                 expanded = isExpanded,
                 onToggleExpand = { expandedMap[group.id] = !isExpanded },
                 onAddInsideGroup = { onAddPasswordInGroup(group.id) },
+                onAddExistingToGroup = { onAddExistingInGroup(group) },
                 onEditGroup = { onEditGroupClick(group) },
                 onDeleteGroup = { onDeleteGroupClick(group) },
                 onEntryClick = onEntryClick,
@@ -244,12 +247,14 @@ private fun CustomGroupSectionCard(
     expanded: Boolean,
     onToggleExpand: () -> Unit,
     onAddInsideGroup: () -> Unit,
+    onAddExistingToGroup: () -> Unit,
     onEditGroup: () -> Unit,
     onDeleteGroup: () -> Unit,
     onEntryClick: (PasswordEntry) -> Unit,
     onToggleFavorite: (PasswordEntry) -> Unit,
     onCopyPassword: (PasswordEntry) -> Unit
 ) {
+    var addMenuExpanded by remember { mutableStateOf(false) }
     var menuExpanded by remember { mutableStateOf(false) }
 
     GlassCard(
@@ -304,16 +309,53 @@ private fun CustomGroupSectionCard(
                     }
                 }
 
-                IconButton(
-                    onClick = onAddInsideGroup,
-                    modifier = Modifier.testTag("add_in_group_${group.id}")
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.Add,
-                        contentDescription = "Add password to ${group.name}",
-                        tint = group.accentColor,
-                        modifier = Modifier.size(20.dp)
-                    )
+                Box {
+                    IconButton(
+                        onClick = { addMenuExpanded = true },
+                        modifier = Modifier.testTag("add_in_group_${group.id}")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Add,
+                            contentDescription = "Add password to ${group.name}",
+                            tint = group.accentColor,
+                            modifier = Modifier.size(20.dp)
+                        )
+                    }
+                    DropdownMenu(
+                        expanded = addMenuExpanded,
+                        onDismissRequest = { addMenuExpanded = false }
+                    ) {
+                        DropdownMenuItem(
+                            text = { Text("Add Existing Passwords") },
+                            leadingIcon = {
+                                Icon(
+                                    imageVector = Icons.AutoMirrored.Rounded.PlaylistAdd,
+                                    contentDescription = null,
+                                    tint = group.accentColor
+                                )
+                            },
+                            onClick = {
+                                addMenuExpanded = false
+                                onAddExistingToGroup()
+                            },
+                            modifier = Modifier.testTag("add_existing_to_group_${group.id}")
+                        )
+                        DropdownMenuItem(
+                            text = { Text("Create New Password") },
+                            leadingIcon = {
+                                Icon(
+                                    imageVector = Icons.Rounded.Add,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.primary
+                                )
+                            },
+                            onClick = {
+                                addMenuExpanded = false
+                                onAddInsideGroup()
+                            },
+                            modifier = Modifier.testTag("create_new_in_group_${group.id}")
+                        )
+                    }
                 }
 
                 Box {

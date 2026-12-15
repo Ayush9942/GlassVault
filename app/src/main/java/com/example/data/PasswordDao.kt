@@ -31,6 +31,9 @@ interface PasswordDao {
     @Query("UPDATE passwords SET groupId = NULL WHERE groupId = :groupId")
     suspend fun clearGroupAssignment(groupId: Long)
 
+    @Query("UPDATE passwords SET groupId = :groupId, updatedAt = :updatedAt WHERE id IN (:entryIds)")
+    suspend fun assignGroup(entryIds: List<Long>, groupId: Long?, updatedAt: Long)
+
     @Query("DELETE FROM passwords WHERE id = :id")
     suspend fun deleteById(id: Long)
 

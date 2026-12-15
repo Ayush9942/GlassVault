@@ -84,6 +84,7 @@ import com.example.security.PasswordStrengthAnalyzer
 import com.example.security.StrengthLevel
 import com.example.ui.VaultFilter
 import com.example.ui.VaultStats
+import com.example.ui.components.AddExistingToGroupDialog
 import com.example.ui.components.GlassCard
 import com.example.ui.components.GlassDivider
 import com.example.ui.components.GlassIconBadge
@@ -102,6 +103,7 @@ import java.util.Date
 @Composable
 fun VaultScreen(
     entries: List<PasswordEntry>,
+    allEntries: List<PasswordEntry>,
     groups: List<PasswordGroup>,
     allEntriesCount: Int,
     stats: VaultStats,
@@ -118,6 +120,7 @@ fun VaultScreen(
     onToggleFavorite: (PasswordEntry) -> Unit,
     onSaveGroup: (PasswordGroup) -> Unit,
     onDeleteGroup: (PasswordGroup) -> Unit,
+    onAssignEntriesToGroup: (List<Long>, PasswordGroup) -> Unit,
     onCopyPassword: (PasswordEntry) -> Unit,
     onCopyUsername: (PasswordEntry) -> Unit,
     onCopyNotes: (PasswordEntry) -> Unit,
@@ -129,6 +132,7 @@ fun VaultScreen(
     var showCreateGroupDialog by remember { mutableStateOf(false) }
     var groupBeingEdited by remember { mutableStateOf<PasswordGroup?>(null) }
     var groupPendingDelete by remember { mutableStateOf<PasswordGroup?>(null) }
+    var groupForAddExisting by remember { mutableStateOf<PasswordGroup?>(null) }
 
     val groupById = remember(groups) { groups.associateBy { it.id } }
 
@@ -208,6 +212,7 @@ fun VaultScreen(
                         onEditGroupClick = { groupBeingEdited = it },
                         onDeleteGroupClick = { groupPendingDelete = it },
                         onAddPasswordInGroup = { gid -> onAddClick(gid) },
+                        onAddExistingInGroup = { group -> groupForAddExisting = group },
                         onEntryClick = { selectedEntry = it },
                         onToggleFavorite = onToggleFavorite,
                         onCopyPassword = onCopyPassword,
@@ -374,6 +379,21 @@ fun VaultScreen(
                     Text(stringResource(R.string.cancel))
                 }
             }
+        )
+    }
+
+    // Add Existing Saved Passwords to Custom Group Dialog
+    if (groupForAddExisting != null) {
+        val targetGroup = groupForAddExisting!!
+        AddExistingToGroupDialog(
+            targetGroup = targetGroup,
+            allEntries = allEntries,
+            groupsById = groupById,
+            onConfirm = { chosenIds ->
+                onAssignEntriesToGroup(chosenIds, targetGroup)
+                groupForAddExisting = null
+            },
+            onDismiss = { groupForAddExisting = null }
         )
     }
 }

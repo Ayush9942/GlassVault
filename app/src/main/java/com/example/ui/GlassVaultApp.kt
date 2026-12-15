@@ -240,6 +240,7 @@ fun GlassVaultApp(
                     when (VaultTab.entries[page]) {
                         VaultTab.VAULT -> VaultScreen(
                             entries = entries,
+                            allEntries = allEntries,
                             groups = groups,
                             allEntriesCount = allEntries.size,
                             stats = stats,
@@ -260,6 +261,7 @@ fun GlassVaultApp(
                             onToggleFavorite = viewModel::toggleFavorite,
                             onSaveGroup = { group -> viewModel.saveGroup(group) },
                             onDeleteGroup = viewModel::deleteGroup,
+                            onAssignEntriesToGroup = viewModel::assignEntriesToGroup,
                             onCopyPassword = { entry ->
                                 viewModel.copyToClipboard(
                                     label = entry.title,

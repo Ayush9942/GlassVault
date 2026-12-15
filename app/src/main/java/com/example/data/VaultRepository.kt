@@ -115,6 +115,11 @@ class VaultRepository(
         groupDao.deleteById(groupId)
     }
 
+    suspend fun assignEntriesToGroup(entryIds: List<Long>, groupId: Long) = withContext(Dispatchers.IO) {
+        if (entryIds.isEmpty()) return@withContext
+        dao.assignGroup(entryIds = entryIds, groupId = groupId, updatedAt = System.currentTimeMillis())
+    }
+
     suspend fun clearAll() = withContext(Dispatchers.IO) {
         dao.deleteAll()
         groupDao.deleteAll()
